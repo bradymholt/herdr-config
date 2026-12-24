@@ -3,7 +3,8 @@ import { h_flex, v_flex } from "gpui-base";
 import { agents, checking, closeOverlay, keys, knownAgents, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
 import { adoptDefault, checkout, cwdOf, defaultsOf, folderOf, isDefault, isPage, leadOf, newDefaultSession, newSpace, NO_DEFAULT, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, tilde } from "./data.js";
 import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
-import { icon, mark, programIcon, WORDS } from "./parts.js";
+import { closePalette, PaletteDialog } from "./palette.js";
+import { formatShortcut, icon, mark, programIcon, WORDS } from "./parts.js";
 import { AddSpaceDialog } from "./add.js";
 import { askIn, Asks, isPrivate, setPrivate, shellFor } from "./ask.js";
 import { FindDialog } from "./find.js";
@@ -197,57 +198,12 @@ const askActions = {
   },
 };
 
-function formatShortcut(keys, mac) {
-  const labels = mac
-    ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
-    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
-  const modifier = new Map([
-    ["ctrl", "control"], ["alt", "alt"], ["shift", "shift"], ["fn", "function"],
-    ["cmd", "platform"], ["super", "platform"], ["win", "platform"],
-    ["secondary", mac ? "platform" : "control"],
-  ]);
-  const keyLabels = new Map([...Object.entries(labels), ["escape", "Esc"], ["pageup", "Page Up"], ["pagedown", "Page Down"]]);
-  const lowerAscii = text => text.replace(/[A-Z]/g, letter => letter.toLowerCase());
-
-  return (keys ?? "").split(/\p{White_Space}+/u).filter(Boolean).map(stroke => {
-    const parts = stroke.split("-");
-    const held = new Set();
-    let key;
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i];
-      const lower = lowerAscii(part);
-      const mod = modifier.get(lower);
-      if (mod) {
-        held.add(mod);
-      } else if (i === parts.length - 1) {
-        if (/^[A-Z]$/.test(part)) held.add("shift");
-        key = lower;
-      } else if (parts[i + 1] === "" && stroke.endsWith("-")) {
-        key = "-";
-        break;
-      } else if (parts[i + 1].length > 1 && parts[i + 1].startsWith(">")) {
-        key = part;
-        i++;
-      } else {
-        return stroke;
-      }
-    }
-    // A modifier-only stroke presses the first held key in GPUI's priority order.
-    if (key === undefined) {
-      key = ["shift", "control", "alt", "platform", "function"].find(mod => held.has(mod));
-      if (key === undefined) return stroke;
-      held.delete(key);
-    }
-    const first = [...key][0] ?? "";
-    const label = keyLabels.get(key) ?? first.toUpperCase() + key.slice(first.length);
-    return [...Object.keys(labels).filter(mod => held.has(mod)).map(mod => labels[mod]), label].join(mac ? "" : " ");
-  }).join(", ");
-}
-
-function shortcutTip(name, label) {
+function shortcutOf(name) {
   const bound = keys().find(k => k.section === "layout:nested-sessions" && k.action === `nested-sessions.${name}`);
-  return bound ? `${label} (${formatShortcut(bound.keys, window()?.platform === "macos")})` : label;
+  return bound ? formatShortcut(bound.keys, window()?.platform === "macos") : null;
 }
+
+const shortcutTip = (name, label) => shortcutOf(name) ? `${label} (${shortcutOf(name)})` : label;
 
 function panelShown(id) {
   const root = layout(), panel = findNode(root, "panel");
@@ -278,12 +234,15 @@ async function command(name) {
   if (name === "files" || name === "changes") return togglePanel(name);
   if (name === "default") return newDefaultSession();
   if (name === "new") return newSession(await listedUnder(spaces().find(s => s.active)) ?? NO_DEFAULT);
+  if (name === "palette") return closePalette() || openOverlay({ mod: "nested-sessions", kind: "dialog", width: 680, height: 478, props: { part: "palette" } });
+  if (name === "add") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 220, props: { part: "menu", machines: true } });
   if (name === "find") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 680, height: 478, props: { part: "find" } });
   const space = spaces().find(s => s.active);
   const tab = space?.tabs.find(tab => tab.active);
   if (!tab || isPage(tab)) return;
   if (name === "terminal") return toggleTerminal(tab, space);
   if (name === "settle") return settle(tab.id);
+  if (name === "close") return close(tab.id);
   if (name === "snooze") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 220, props: { part: "menu", snooze: [tab.id] } });
 }
 
@@ -326,6 +285,7 @@ export default class NestedSessions extends View {
     if (this.part === "close") this.page = new CloseDialog(cx);
     if (this.part === "foot") this.page = new Footer(cx);
     if (this.part === "add") this.page = new AddSpaceDialog(cx);
+    if (this.part === "palette") this.page = new PaletteDialog(cx);
     if (this.part === "find") this.page = new FindDialog(cx);
     if (this.part === "usage-card") this.page = new UsageCard();
     if (this.part !== "list") return;
@@ -605,8 +565,9 @@ export default class NestedSessions extends View {
     return v_flex().size_full().min_h(0).text_size(13)
       .child(this.picking ? this.pickedBar(t, picked) : h_flex().h(28).ml(8).mr(12).mt(2).gap(6).flex_none().items_center()
         .child(h_flex().h(28).flex_1().min_w(0).px(9).gap(8).items_center().rounded(7).id("nested-search").bg(t.hover).text_color(t.dim)
-          .hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer().on_click(() => run("app.palette"))
-          .child(icon("search", 14)).child(div().min_w(0).truncate().text_size(12.5).child("Search or run")))
+          .hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer().on_click(() => { command("palette"); })
+          .child(icon("search", 14)).child(div().min_w(0).truncate().flex_1().text_size(12.5).child("Search or run"))
+          .when(Boolean(shortcutOf("palette")), el => el.child(div().flex_none().text_size(11.5).child(shortcutOf("palette")))))
         .child(button(t, "space-add", "folder-plus", "Add a space or machine", () => popup({ part: "menu", machines: true }, 31 * (otherMachines().length + 2) + 14))))
       .when(waiting.length > 0, el => el.child(v_flex().flex_none().max_h("35%").mt(4).px(8)
         .child(h_flex().h(30).px(8).flex_none().items_center().text_size(11.5).font_medium().text_color(t.blocked).child("Needs you"))

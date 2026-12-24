@@ -43,11 +43,11 @@ async function open({ id, cwd, exists }) {
 
 /** Search over past Claude conversations. */
 export class FindDialog {
-  constructor(cx) {
+  constructor(cx, query = "") {
     this.at = 0;
     this.scroll = 0;
     this.results = null;
-    this.input = InputState.new({ placeholder: "Search past conversations…" });
+    this.input = InputState.new({ value: query, placeholder: "Search past conversations…" });
     this.input.on("change", (_e, cx) => this.search(cx, 180));
     this.input.on("submit", () => this.go(this.results?.[this.at]));
     this.input.focus();

@@ -8,7 +8,7 @@ My setup for the [Herdr](https://herdr.dev) macOS app: a sidebar that groups ses
 
 Then choose the `nested-sessions` layout in Herdr's settings. Anything `link` replaces is kept in `~/.config/herdr-app/replaced`.
 
-- `mods/nested-sessions`: the sidebar, space pages, snooze and settle, conversation search and usage
+- `mods/nested-sessions`: the sidebar, space pages, snooze and settle, usage, and a ⌘K window for commands, sessions and past conversations
 - `mods/nested-toast`: Herdr's notifications, plus the one with a Run button. `toast.js` is an unmodified copy of Herdr's own, under its Apache 2.0 license
 - `layouts/nested-sessions.json`: the window layout that uses them
 - `keys.json`: shortcuts
