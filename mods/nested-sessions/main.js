@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, appHome, checking, closeOverlay, exec, keys, knownAgents, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
-import { adoptDefault, checkout, cwdOf, defaultsOf, doWaiting, folderOf, isDefault, isPage, later, leadOf, newDefaultSession, newSpace, NO_DEFAULT, newSession, openPage, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, tilde } from "./data.js";
+import { agents, appHome, checking, closeOverlay, exec, keys, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
+import { adoptDefault, checkout, cwdOf, defaultsOf, doWaiting, folderOf, installedAgents, isDefault, isPage, later, leadOf, newDefaultSession, newSpace, NO_DEFAULT, newSession, openPage, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, tilde } from "./data.js";
 import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
 import { closeTab } from "./closing.js";
 import { closePalette, PaletteDialog } from "./palette.js";
@@ -271,7 +271,7 @@ export default class NestedSessions extends View {
       if (props().tab || props().models || props().snooze || props().machines) return;
       const space = spaces().find(s => s.id === props().space);
       cx.spawn(async cx => {
-        this.agents = (await knownAgents({ on: space?.machine }).catch(() => [])).filter(a => a.installed);
+        this.agents = await installedAgents(space?.machine);
         cx.notify();
       });
       return;

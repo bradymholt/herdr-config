@@ -1,5 +1,5 @@
 import { stoppedAs } from "./stop.js";
-import { appHome, exec, home, notify, panes, pickFolder, readTextFile, run, setShared, shared, spaces, terminals } from "herdr";
+import { appHome, exec, home, knownAgents, notify, panes, pickFolder, readTextFile, run, setShared, shared, spaces, terminals } from "herdr";
 
 const waiting = globalThis[Symbol.for("nested-sessions.later")] ??= [];
 
@@ -74,6 +74,10 @@ const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"] };
 export const defaultsOf = space => ({ agent: CLAUDE, worktree: false, models: {}, settleAfter: 0, closeAfter: 168, removeTrees: true, ...shared(DEFAULTS)?.[keyOf(space)] });
 export const setDefaults = (space, change) =>
   setShared(DEFAULTS, { ...shared(DEFAULTS), [keyOf(space)]: { ...defaultsOf(space), ...change } });
+
+/** The agents a machine can start. Antigravity's CLI replaced Gemini's, which Herdr still lists. */
+export const installedAgents = async on =>
+  (await knownAgents({ on }).catch(() => [])).filter(a => a.installed && a.key !== "gemini");
 
 /** The command that starts an agent with the model chosen for this space. */
 export const commandOf = (space, agent = defaultsOf(space).agent) => {

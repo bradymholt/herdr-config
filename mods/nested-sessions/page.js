@@ -1,8 +1,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, exec, knownAgents, openOverlay, panes, props, run, setShared, shared, spaces } from "herdr";
+import { closeOverlay, exec, openOverlay, panes, props, run, setShared, shared, spaces } from "herdr";
 import { closeTab } from "./closing.js";
-import { commandOf, cwdOf, defaultsOf, folderOf, isPage, leadOf, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, tilde } from "./data.js";
+import { commandOf, cwdOf, defaultsOf, folderOf, installedAgents, isPage, leadOf, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, tilde } from "./data.js";
 import { snoozedUntil } from "./snooze.js";
 import { stoppedAs } from "./stop.js";
 import { icon, mark, programIcon, WORDS } from "./parts.js";
@@ -48,7 +48,7 @@ export class SpacePage {
     this.places = {};
     this.agents = [];
     cx.spawn(async cx => {
-      this.agents = (await knownAgents({ on: this.space()?.machine }).catch(() => [])).filter(a => a.installed);
+      this.agents = await installedAgents(this.space()?.machine);
       cx.notify();
     });
     this.load(cx);
