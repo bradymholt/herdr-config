@@ -1,0 +1,730 @@
+import { View, div, svg } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { agents, checking, closeOverlay, keys, knownAgents, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
+import { adoptDefault, checkout, cwdOf, defaultsOf, folderOf, isDefault, isPage, leadOf, newDefaultSession, newSpace, NO_DEFAULT, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, tilde } from "./data.js";
+import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
+import { icon, mark, programIcon, WORDS } from "./parts.js";
+import { AddSpaceDialog } from "./add.js";
+import { askIn, Asks, isPrivate, setPrivate, shellFor } from "./ask.js";
+import { FindDialog } from "./find.js";
+import { checkSnoozed, setSnoozed, snoozedUntil, snoozeTimes, timeLabel, wake } from "./snooze.js";
+import { resumeOpened, stop as stopSession, stoppedAs } from "./stop.js";
+import { Footer, UsageCard } from "./usage-view.js";
+import { inspect, listWorktrees, worktreeOf } from "./worktrees.js";
+
+const URGENCY = ["blocked", "done", "working", "idle"];
+
+const stop = (_e, cx) => cx.stop_propagation();
+const machineKey = name => `machine:${name}`;
+const otherMachines = () => machines().filter(m => m.name);
+const addSpace = machine => machine
+  ? openOverlay({ mod: "nested-sessions", kind: "dialog", width: 520, height: 408, props: { part: "add", machine } })
+  : newSpace();
+
+const popup = (props, height) => openOverlay({ mod: "nested-sessions", kind: "popup", width: 220, height, props });
+
+function findNode(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Settles sessions and stops them, moving on when nothing else in the shown one's space is open to show. */
+function settle(...ids) {
+  const going = new Set(ids);
+  const all = spaces();
+  for (const tab of all.flatMap(s => s.tabs)) if (going.has(tab.id))
+    stopSession(tab.id, sessionName(tab, leadOf(tab, panes()))).catch(e => console.log(`nested-sessions: couldn't stop ${tab.id}: ${e}`));
+  const home = all.find(s => s.active);
+  const shown = home?.tabs.find(tab => tab.active && going.has(tab.id));
+  // The shown one goes last, so Herdr can't move on to another that is about to go.
+  for (const id of ids) if (id !== shown?.id) run("tab.settle", { id });
+  if (!shown) return;
+  run("tab.settle", { id: shown.id });
+  const next = nextOpen(home, going);
+  if (next) run("tab.select", { id: next.id });
+}
+
+/** What to show once the sessions in `going` are out of the way. */
+function nextOpen(home, going) {
+  const open = tab => !going.has(tab.id) && !tab.settled && !snoozedUntil(tab) && !isPage(tab);
+  const at = home.tabs.findIndex(tab => tab.active);
+  return home.tabs.slice(at).find(open) ?? home.tabs.findLast(open) ?? spaces().flatMap(s => s.tabs).find(open);
+}
+
+/** Puts sessions out of sight until a time. They keep running. */
+function snooze(ids, until) {
+  const going = new Set(ids);
+  const home = spaces().find(s => s.active);
+  if (home?.tabs.some(tab => tab.active && going.has(tab.id))) {
+    const next = nextOpen(home, going);
+    if (next) run("tab.select", { id: next.id });
+    else openPage(home);
+  }
+  setSnoozed(ids, until);
+}
+
+/** Puts a listed space, with the worktree spaces listed under it, in the place of another. */
+function moveGroup(groups, from, to) {
+  const order = groups.filter(({ space }) => space !== NO_DEFAULT);
+  const moving = groups[from], target = groups[to];
+  order.splice(order.indexOf(moving), 1);
+  const at = order.indexOf(target);
+  order.splice(from < to || isDefault(target.space) ? at + 1 : at, 0, moving);
+  const wanted = order.flatMap(({ space, spaces: all }) => [space.id, ...all.filter(id => id !== space.id)]);
+  const now = spaces().map(s => s.id);
+  wanted.forEach((id, i) => {
+    const was = now.indexOf(id);
+    if (was === i || was < 0) return;
+    run("space.move", { id, index: i + 1 });
+    now.splice(i, 0, now.splice(was, 1)[0]);
+  });
+}
+
+function openPage(space) {
+  const page = space.tabs.find(tab => isPage(tab));
+  if (page) run("tab.select", { id: page.id });
+  else run("tab.new", { space: space.id, name: "Overview", mod: "nested-sessions", props: { part: "page", space: space.id } });
+}
+
+/** A session's worktree, if it has one, and whether it holds work that exists nowhere else. */
+async function treeOf(tab, space) {
+  const [session] = await describe([{ tab }]);
+  const trees = session.cwd ? await listWorktrees(session.cwd, space.machine).catch(() => null) : null;
+  const tree = trees && worktreeOf(session, trees);
+  if (!tree || tree.gone) return null;
+  const { blocked } = await inspect({ ...tree, lock: null }, space.machine, [], []);
+  return { tree, main: trees[0].path, unsaved: Boolean(blocked) };
+}
+
+async function sharesTree(tree, id, machine) {
+  const others = await describe(everySession(machine).filter(({ tab }) => tab.id !== id));
+  return others.some(session => worktreeOf(session, [null, tree]));
+}
+
+/** Closes settled sessions, except those with unsaved work, and removes the worktrees of those in `removing`. Returns how many it kept. */
+async function closeSettled(ids, removing = new Set()) {
+  let kept = 0;
+  for (const id of ids) {
+    const at = () => {
+      const space = spaces().find(s => s.tabs.some(tab => tab.id === id));
+      return { space, tab: space?.tabs.find(tab => tab.id === id) };
+    };
+    const { space, tab } = at();
+    if (!tab?.settled) continue;
+    const own = await treeOf(tab, space).catch(() => ({ unsaved: true }));
+    if (own?.unsaved) { kept++; continue; }
+    const remove = own && removing.has(id) && !(await sharesTree(own.tree, id, space.machine).catch(() => true));
+    const now = at();
+    if (!now.tab?.settled) continue;
+    // A space closes with its last tab, so its page takes over. One made for a worktree may go.
+    if (now.space.tabs.length === 1 && !isDefault(now.space)) {
+      const folder = folderOf(now.space) ?? cwdOf(now.space);
+      if (!(await checkout(folder, now.space.machine).catch(() => null))?.linked)
+        run("tab.new", { space: now.space.id, name: "Overview", mod: "nested-sessions", props: { part: "page", space: now.space.id }, focus: false });
+    }
+    run("tab.close", { id, confirmed: true });
+    if (remove) {
+      const error = await removeOnceFree(own.tree.path, own.main, space.machine).catch(e => String(e));
+      if (error) console.log(`nested-sessions: kept ${own.tree.path}: ${error}`);
+    }
+  }
+  return kept;
+}
+
+/** Closes a session, first asking about its worktree when it has one. */
+async function close(id) {
+  const space = spaces().find(s => s.tabs.some(tab => tab.id === id));
+  const tab = space?.tabs.find(tab => tab.id === id);
+  if (!tab) return;
+  const [session] = await describe([{ tab }]);
+  const folder = session.cwd || folderOf(space);
+  const trees = folder ? await listWorktrees(folder, space.machine).catch(() => null) : null;
+  const tree = trees && worktreeOf(session, trees);
+  if (!tree) return run("tab.close", { id });
+  openOverlay({ mod: "nested-sessions", kind: "dialog", width: 460,
+    props: { part: "close", tab: id, name: session.name, tree, main: trees[0].path, machine: space.machine } });
+}
+
+/** The folder a session works in, which for Claude can be a worktree its terminal isn't in. */
+async function workFolder(tab, space) {
+  const [session] = await describe([{ tab }]);
+  const trees = session.cwd ? await listWorktrees(session.cwd, space.machine).catch(() => null) : null;
+  return (trees && worktreeOf(session, trees)?.path) || session.cwd || folderOf(space);
+}
+
+/** The session's own pane, and the first terminal split in beside it. */
+function sideTerminal(tab) {
+  const mine = panes().filter(p => p.tab === tab.id && p.terminal);
+  const lead = leadOf(tab, mine);
+  const side = mine.find(p => p !== lead && !p.program?.agent);
+  return { lead, side, shown: Boolean(side) && (!tab.zoomed || side.zoomed) };
+}
+
+/** Opens a terminal beside the session. Hiding it zooms the session, so what runs in it carries on. */
+async function toggleTerminal(tab, space) {
+  const { lead, side, shown } = sideTerminal(tab);
+  if (!lead) return;
+  if (shown) {
+    if (side.zoomed) run("pane.zoom", { pane: side.pane });
+    return run("pane.zoom", { pane: lead.pane });
+  }
+  if (side) {
+    run("pane.zoom", { pane: lead.pane });
+    return run("pane.focus", { pane: side.pane });
+  }
+  const folder = await workFolder(tab, space);
+  run("pane.focus", { pane: lead.pane });
+  run("terminal.open", { folder, place: "right", ...(!space.machine && { argv: shellFor(tab) }) });
+}
+
+const askActions = {
+  folderFor: workFolder,
+  open(beside, folder) {
+    const tab = spaces().find(s => s.active)?.tabs.find(tab => tab.active);
+    const next = beside ?? sideTerminal(tab).lead;
+    if (tab.zoomed) run("pane.zoom", { pane: panes().find(p => p.tab === tab.id && p.zoomed).pane });
+    run("pane.focus", { pane: next.pane });
+    run("terminal.open", { folder, place: beside ? "down" : "right", argv: shellFor(tab) });
+  },
+  reveal(tab, pane) {
+    const zoomed = panes().find(p => p.tab === tab.id && p.zoomed);
+    if (zoomed && zoomed.pane !== pane.pane) run("pane.zoom", { pane: zoomed.pane });
+    run("pane.focus", { pane: pane.pane });
+  },
+};
+
+function formatShortcut(keys, mac) {
+  const labels = mac
+    ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
+    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
+  const modifier = new Map([
+    ["ctrl", "control"], ["alt", "alt"], ["shift", "shift"], ["fn", "function"],
+    ["cmd", "platform"], ["super", "platform"], ["win", "platform"],
+    ["secondary", mac ? "platform" : "control"],
+  ]);
+  const keyLabels = new Map([...Object.entries(labels), ["escape", "Esc"], ["pageup", "Page Up"], ["pagedown", "Page Down"]]);
+  const lowerAscii = text => text.replace(/[A-Z]/g, letter => letter.toLowerCase());
+
+  return (keys ?? "").split(/\p{White_Space}+/u).filter(Boolean).map(stroke => {
+    const parts = stroke.split("-");
+    const held = new Set();
+    let key;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const lower = lowerAscii(part);
+      const mod = modifier.get(lower);
+      if (mod) {
+        held.add(mod);
+      } else if (i === parts.length - 1) {
+        if (/^[A-Z]$/.test(part)) held.add("shift");
+        key = lower;
+      } else if (parts[i + 1] === "" && stroke.endsWith("-")) {
+        key = "-";
+        break;
+      } else if (parts[i + 1].length > 1 && parts[i + 1].startsWith(">")) {
+        key = part;
+        i++;
+      } else {
+        return stroke;
+      }
+    }
+    // A modifier-only stroke presses the first held key in GPUI's priority order.
+    if (key === undefined) {
+      key = ["shift", "control", "alt", "platform", "function"].find(mod => held.has(mod));
+      if (key === undefined) return stroke;
+      held.delete(key);
+    }
+    const first = [...key][0] ?? "";
+    const label = keyLabels.get(key) ?? first.toUpperCase() + key.slice(first.length);
+    return [...Object.keys(labels).filter(mod => held.has(mod)).map(mod => labels[mod]), label].join(mac ? "" : " ");
+  }).join(", ");
+}
+
+function shortcutTip(name, label) {
+  const bound = keys().find(k => k.section === "layout:nested-sessions" && k.action === `nested-sessions.${name}`);
+  return bound ? `${label} (${formatShortcut(bound.keys, window()?.platform === "macos")})` : label;
+}
+
+function panelShown(id) {
+  const root = layout(), panel = findNode(root, "panel");
+  return Boolean(panel) && !panel.hidden && findNode(root, "panel-body")?.active === id;
+}
+
+function togglePanel(id) {
+  if (panelShown(id)) return run("layout.hide", { id: "panel" });
+  run("layout.select", { stack: "panel-body", child: id });
+  run("layout.show", { id: "panel" });
+}
+
+/** The space whose sessions a space is listed with: its repository's, when it is a worktree. */
+async function listedUnder(space) {
+  if (!space || isDefault(space)) return space;
+  const at = s => checkout(folderOf(s) ?? cwdOf(s), s.machine).catch(() => null);
+  const mine = await at(space);
+  if (!mine?.linked) return space;
+  for (const other of spaces()) {
+    if (other.machine !== space.machine || isDefault(other)) continue;
+    const its = await at(other);
+    if (its && !its.linked && its.repo === mine.repo) return other;
+  }
+  return space;
+}
+
+async function command(name) {
+  if (name === "files" || name === "changes") return togglePanel(name);
+  if (name === "default") return newDefaultSession();
+  if (name === "new") return newSession(await listedUnder(spaces().find(s => s.active)) ?? NO_DEFAULT);
+  if (name === "find") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 680, height: 478, props: { part: "find" } });
+  const space = spaces().find(s => s.active);
+  const tab = space?.tabs.find(tab => tab.active);
+  if (!tab || isPage(tab)) return;
+  if (name === "terminal") return toggleTerminal(tab, space);
+  if (name === "settle") return settle(tab.id);
+  if (name === "snooze") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 220, props: { part: "menu", snooze: [tab.id] } });
+}
+
+const snoozeMenu = ids => popup({ part: "menu", snooze: ids }, 145);
+
+const button = (t, id, name, label, action) => h_flex().id(id).size(22).flex_none().items_center().justify_center().rounded(5)
+  .text_color(t.dim).hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer().tooltip(label)
+  .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); action(); }).child(icon(name, 14));
+
+export default class NestedSessions extends View {
+  init(_props, cx) {
+    this.part = props()?.part ?? "list";
+    if (this.part === "menu") {
+      this.at = 0;
+      this.agents = [];
+      this.focus = cx.focus_handle();
+      this.focus.focus();
+      if (props().tab || props().models || props().snooze || props().machines) return;
+      const space = spaces().find(s => s.id === props().space);
+      cx.spawn(async cx => {
+        this.agents = (await knownAgents({ on: space?.machine }).catch(() => [])).filter(a => a.installed);
+        cx.notify();
+      });
+      return;
+    }
+    if (this.part === "top" && !checking()) {
+      new Asks(cx, askActions);
+      cx.spawn(async () => {
+        for (;;) {
+          const name = await nextCommand();
+          try {
+            await command(name);
+          } catch (e) {
+            console.log(`nested-sessions: ${name} failed: ${e}`);
+          }
+        }
+      });
+    }
+    if (this.part === "page") this.page = new SpacePage(cx);
+    if (this.part === "close") this.page = new CloseDialog(cx);
+    if (this.part === "foot") this.page = new Footer(cx);
+    if (this.part === "add") this.page = new AddSpaceDialog(cx);
+    if (this.part === "find") this.page = new FindDialog(cx);
+    if (this.part === "usage-card") this.page = new UsageCard();
+    if (this.part !== "list") return;
+    this.checkouts = {};
+    this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]"));
+    this.used = JSON.parse(localStorage.getItem("used") ?? "{}");
+    this.settledOpen = false;
+    this.snoozedOpen = false;
+    this.picked = new Set();
+    this.order = [];
+    if (checking()) return;
+    this.lookUp(cx);
+    cx.timer.every(1000, cx => { if (window()?.visible) this.lookUp(cx); });
+    cx.timer.every(300, () => { resumeOpened(); checkSnoozed(); });
+    cx.timer.every(60_000, cx => {
+      this.settleQuiet();
+      const old = this.groups().flatMap(({ space, sessions }) => {
+        const limit = defaultsOf(space).closeAfter * 3_600_000;
+        return sessions.map(({ tab }) => tab).filter(tab => limit && tab.settled && tab.settled_at && Date.now() - tab.settled_at > limit);
+      });
+      const removing = new Set(this.groups().filter(({ space }) => defaultsOf(space).removeTrees).flatMap(({ sessions }) => sessions.map(({ tab }) => tab.id)));
+      if (old.length) this.closeAll(old.map(tab => tab.id), cx, { removing });
+    });
+  }
+
+  /** Finds the repository of each space that has moved since the last look. */
+  lookUp(cx) {
+    if (this.looking) return;
+    adoptDefault();
+    const all = panes();
+    const moved = spaces().map(space => ({ space, cwd: cwdOf(space, all) }))
+      .filter(({ space, cwd }) => cwd && this.checkouts[space.id]?.cwd !== cwd);
+    if (!moved.length) return;
+    this.looking = true;
+    cx.spawn(async cx => {
+      try {
+        for (const { space, cwd } of moved) {
+          const found = await checkout(cwd, space.machine).catch(() => null);
+          this.checkouts[space.id] = { cwd, ...found };
+          if (found && !folderOf(space)) setFolder(space, found.top);
+        }
+      } finally { this.looking = false; }
+      cx.notify();
+    });
+  }
+
+  /**
+   * Settles sessions that have sat idle for as long as their space allows. One that is on screen, busy,
+   * waiting for the person or already settled counts as in use, so bringing one back starts its wait again.
+   */
+  settleQuiet() {
+    const now = Date.now(), all = panes();
+    const before = JSON.parse(localStorage.getItem("used") ?? "{}"), used = {};
+    for (const group of this.groups()) {
+      const limit = defaultsOf(group.space).settleAfter * 3_600_000;
+      for (const { tab, space } of group.sessions) {
+        const quiet = tab.status === "idle" && !tab.settled && !snoozedUntil(tab) && !(tab.active && space.active);
+        used[tab.id] = quiet && before[tab.id] ? Math.max(before[tab.id], tab.changed_at ?? 0) : now;
+        if (limit && now - used[tab.id] >= limit && leadOf(tab, all)?.program?.agent) settle(tab.id);
+      }
+    }
+    this.used = used;
+    localStorage.setItem("used", JSON.stringify(used));
+  }
+
+  /** One entry per space. A worktree's sessions are listed under its main checkout when that is open too. */
+  groups() {
+    const mains = new Map();
+    const key = space => JSON.stringify([space.machine, this.checkouts[space.id]?.repo]);
+    for (const space of spaces()) {
+      const at = this.checkouts[space.id];
+      if (at?.repo && !at.linked && !isDefault(space) && !mains.has(key(space))) mains.set(key(space), space.id);
+    }
+    const found = new Map();
+    const add = (id, space, sessions) => {
+      if (!found.has(id)) found.set(id, { space, sessions: [], spaces: [] });
+      const group = found.get(id);
+      if (id === space.id) group.space = space;
+      group.spaces.push(space.id);
+      group.sessions.push(...sessions);
+    };
+    for (const space of spaces()) {
+      const linked = !isDefault(space) && this.checkouts[space.id]?.linked;
+      const main = linked && mains.get(key(space));
+      add(main || space.id, space, space.tabs.filter(tab => !isPage(tab)).map(tab => ({ tab, space, worktree: main ? spaceName(space) : null })));
+    }
+    const groups = [...found.values()];
+    const mine = groups.find(group => isDefault(group.space)) ?? { space: NO_DEFAULT, sessions: [], spaces: [] };
+    return [mine, ...groups.filter(group => group !== mine)];
+  }
+
+  toggle(id, cx) {
+    if (!this.folded.delete(id)) this.folded.add(id);
+    localStorage.setItem("folded", JSON.stringify([...this.folded]));
+    cx.notify();
+  }
+
+  /** Cmd-click picks one session, Shift-click all from the last one clicked, and a plain click opens it. */
+  click(tab, { modifiers }, cx) {
+    const away = tab.settled || snoozedUntil(tab);
+    const from = this.order.indexOf(this.anchor), to = this.order.indexOf(tab.id);
+    if (!away && modifiers.shift && from >= 0 && to >= 0) {
+      for (const id of this.order.slice(Math.min(from, to), Math.max(from, to) + 1)) this.picked.add(id);
+    } else {
+      this.anchor = tab.id;
+      if (!away && (modifiers.platform || modifiers.shift)) {
+        if (!this.picked.delete(tab.id)) this.picked.add(tab.id);
+      } else {
+        this.picked.clear();
+        run("tab.select", { id: tab.id });
+      }
+    }
+    cx.notify();
+  }
+
+  pickedBar(t, ids) {
+    const act = (id, label, action) => h_flex().id(id).h(24).px(9).flex_none().items_center().rounded(6).cursor_pointer()
+      .bg(t.hover).text_color(t.foreground).hover(s => s.bg(t.selected)).on_click((_e, cx) => { action(); this.picked.clear(); cx.notify(); }).child(label);
+    return h_flex().h(28).mt(2).mx(8).pl(8).gap(6).flex_none().items_center().text_size(12)
+      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(`${ids.length} selected`))
+      .child(act("picked-snooze", "Snooze", () => snoozeMenu(ids)))
+      .child(act("picked-settle", "Settle", () => settle(...ids)))
+      .child(act("picked-clear", "Clear", () => {}));
+  }
+
+  closeAll(ids, cx, { asked = false, removing } = {}) {
+    this.confirmClose = false;
+    if (this.closing) return;
+    this.closing = true;
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const kept = await closeSettled(ids, removing);
+        if (asked && kept) notify({ title: `Kept ${kept} settled session${kept === 1 ? "" : "s"}`, body: "Their worktrees have unsaved work." });
+      } finally {
+        this.closing = false;
+        cx.notify();
+      }
+    });
+  }
+
+  closeButtons(t, ids) {
+    const act = (id, label, color, action) => h_flex().id(id).h(22).px(7).flex_none().items_center().rounded(5).text_color(color)
+      .hover(s => s.bg(t.selected)).cursor_pointer().on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); action(cx); cx.notify(); }).child(label);
+    if (this.closing) return h_flex().size(22).flex_none().items_center().justify_center().child(icon("spinner", 12).text_color(t.dim).spin(900));
+    if (!this.confirmClose) return act("settled-close", "Close all", t.dim, () => { this.confirmClose = true; });
+    return h_flex().flex_none().gap(2).child(act("settled-close-yes", `Close ${ids.length}`, t.blocked, cx => this.closeAll(ids, cx, { asked: true })))
+      .child(act("settled-close-no", "Cancel", t.muted, () => { this.confirmClose = false; }));
+  }
+
+  hover(id) {
+    return (over, cx) => {
+      if (over) this.hovered = id;
+      else if (this.hovered === id) this.hovered = null;
+      cx.notify();
+    };
+  }
+
+  machineHeader(t, { name, layout }, groups) {
+    const folded = this.folded.has(machineKey(name)), hovered = this.hovered === machineKey(name);
+    const status = folded && URGENCY.find(s => s !== "idle" && groups.some(({ sessions }) => sessions.some(({ tab }) => !tab.settled && !snoozedUntil(tab) && tab.status === s)));
+    return h_flex().id(`machine-${name}`).h(30).mt(4).pl(8).pr(4).gap(6).flex_none().items_center().rounded(7).text_size(11.5).font_medium().text_color(t.dim)
+      .when(folded && groups.some(({ space }) => space.active), el => el.bg(t.selected))
+      .hover(s => s.bg(t.hover)).cursor_pointer().tooltip(folded ? `Show ${name}` : `Hide ${name}. Its sessions keep running`)
+      .on_hover(this.hover(machineKey(name))).on_click((_e, cx) => this.toggle(machineKey(name), cx))
+      .child(icon("server", 13)).child(div().flex_initial().min_w(0).truncate().child(name))
+      .child(icon(folded ? "chevron-right" : "chevron-down", 12).opacity(folded || hovered ? 1 : 0)).child(div().flex_1())
+      .when(layout === "unavailable", el => el.child(div().flex_none().child("Offline")))
+      .when(Boolean(status), el => el.child(mark(status, t)))
+      .when(hovered && layout === "ready", el => el.child(button(t, `machine-add-${name}`, "folder-plus", `Add a space on ${name}`, () => addSpace(name))));
+  }
+
+  /** A space with its sessions, which can be dropped on another of its machine to go in its place. */
+  draggable(t, group, groups, children) {
+    const { id } = group.space;
+    const at = one => groups.findIndex(({ space }) => space.id === one);
+    const target = this.dragging && this.over === id && this.dragging !== id;
+    const below = at(this.dragging) < at(id) || isDefault(group.space);
+    return v_flex().id(`group-${id}`).relative().flex_none().when(this.over && this.dragging === id && this.over !== id, el => el.opacity(0.5))
+      .on_mouse_move((e, cx) => {
+        if (!this.dragging) return;
+        const from = groups[at(this.dragging)];
+        const over = e.pressed_button === "left" && from?.space.machine === group.space.machine ? id : null;
+        if (e.pressed_button !== "left") this.dragging = null;
+        if (this.over === over) return;
+        this.over = over;
+        cx.notify();
+      })
+      .on_mouse_up("left", (_e, cx) => {
+        const from = this.dragging;
+        this.dragging = this.over = null;
+        cx.notify();
+        if (from && from !== id && groups[at(from)]?.space.machine === group.space.machine) moveGroup(groups, at(from), at(id));
+      })
+      .children(children)
+      .when(Boolean(target), el => el.child(div().absolute().left(4).right(4).h(2).rounded(1).bg(t.accent)
+        .when(below, line => line.bottom(3)).when(!below, line => line.top(-4))));
+  }
+
+  header(t, { space, sessions }, open) {
+    const empty = space === NO_DEFAULT;
+    const hovered = this.hovered === `space-${space.id}`;
+    const on = space.active && space.tabs.some(tab => tab.active && isPage(tab));
+    const status = URGENCY.find(s => s !== "idle" && sessions.some(({ tab }) => !tab.settled && !snoozedUntil(tab) && tab.status === s));
+    return h_flex().id(`space-${space.id}`).h(30).pl(8).pr(4).gap(6).flex_none().items_center().rounded(7)
+      .when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover))).cursor_pointer().tooltip(tilde(folderOf(space)) ?? "No folder chosen yet")
+      .on_mouse_down("left", () => { if (!isDefault(space)) this.dragging = space.id; })
+      .on_hover(this.hover(`space-${space.id}`)).on_click(() => empty ? newDefaultSession() : openPage(space))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); if (!empty) popup({ part: "menu", space: space.id }, 360); })
+      .child(div().flex_initial().min_w(0).truncate().text_size(14).font_bold().text_color(t.foreground).child(spaceName(space)))
+      .child(h_flex().id(`fold-${space.id}`).size(20).ml(-4).flex_none().items_center().justify_center().rounded(5).text_color(t.dim)
+        .hover(s => s.bg(t.selected).text_color(t.foreground)).tooltip(open ? "Fold" : "Unfold").on_mouse_down("left", stop)
+        .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(space.id, cx); }).child(icon(open ? "chevron-down" : "chevron-right", 12).opacity(!open || hovered ? 1 : 0)))
+      .child(div().flex_1())
+      .when(!open && Boolean(status), el => el.child(mark(status, t)))
+      .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree ? " in its own worktree" : ""}`), () => empty ? newDefaultSession() : newSession(space))));
+  }
+
+  /** `list` tells apart rows for the same session: it can be under Needs you and its space at once. */
+  session(t, { tab, space, worktree, group }, all, list = "space") {
+    const row = `${list}-${tab.id}`;
+    const lead = leadOf(tab, all);
+    const name = sessionName(tab, lead);
+    const on = tab.active && space.active;
+    const hovered = this.hovered === row;
+    const picked = !tab.settled && this.picked.has(tab.id);
+    const status = askIn(tab) ? "blocked" : tab.status;
+    const loud = status === "blocked" || status === "done";
+    const until = snoozedUntil(tab);
+    const open = !tab.settled && !until;
+    const days = open && !on && !WORDS[status] && !askIn(tab) ? Math.floor((Date.now() - (this.used[tab.id] ?? Date.now())) / 86_400_000) : 0;
+    // What the row leaves for the name once its buttons show, at about 6.5 px a letter.
+    const room = ((findNode(layout(), "sidebar")?.size?.px ?? 268) - 94 - (worktree ? 20 : 0) - (group ? 98 : 0)) / 6.5;
+    const vivid = on || hovered || status === "working" || status === "blocked";
+    return h_flex().id(`session-${row}`).h(30).pl(8).pr(4).gap(8).flex_none().items_center().rounded(7).cursor_pointer()
+      .when(on, el => el.bg(t.selected)).when(!on && picked, el => el.bg(t.hover)).when(!on, el => el.hover(s => s.bg(t.hover)))
+      .on_hover(this.hover(row))
+      .on_click((e, cx) => this.click(tab, e, cx))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); popup({ part: "menu", tab: tab.id, picking: this.picking }, 145); })
+      .child(picked ? icon("check", 14).text_color(t.accent) : div().flex_none().opacity(vivid ? 1 : 0.4).child(programIcon(stoppedAs(tab)?.program ?? lead?.program, t)))
+      .child(div().id(`name-${row}`).when(name.length > room, el => el.tooltip(name)).flex_1().min_w(0).truncate().text_color(open || on ? t.foreground : t.muted).opacity(on || picked || loud || hovered || !open ? 1 : 0.8).when(loud, el => el.font_medium()).child(name))
+      .when(Boolean(worktree), el => el.child(icon("branch", 12).id(`worktree-${row}`).text_color(t.dim).tooltip(`Worktree: ${worktree}`)))
+      .when(Boolean(group), el => el.child(div().max_w(90).truncate().text_size(11).text_color(t.dim).child(group)))
+      .when(hovered && open && !this.picking, el => el.child(h_flex().flex_none()
+        .child(button(t, `snooze-${row}`, "clock", shortcutTip("snooze", "Snooze"), () => snoozeMenu([tab.id])))
+        .child(button(t, `settle-${row}`, "archive", shortcutTip("settle", "Settle"), () => settle(tab.id)))))
+      .when(!hovered && days > 0, el => el.child(div().flex_none().pr(4).text_size(11.5).text_color(t.dim).child(`${days}d`)))
+      .when(hovered && Boolean(until), el => el.child(button(t, `wake-${row}`, "x", "End snooze", () => wake([tab.id]))))
+      .when(!hovered && Boolean(until), el => el.child(div().flex_none().pr(4).text_size(11.5).text_color(t.dim).child(timeLabel(until))))
+      .when(hovered && tab.settled, el => el.child(button(t, `close-${row}`, "x", "Close", () => close(tab.id))))
+      .when((!hovered || (this.picking && open)) && Boolean(WORDS[status]), el => el.child(h_flex().flex_none().gap(6).pr(4).items_center()
+        .when(list !== "waiting" && !until, el => el.child(div().text_size(11.5).text_color(t[status]).child(WORDS[status]))).child(mark(status, t))));
+  }
+
+  list(t) {
+    const all = panes();
+    const groups = this.groups();
+    const away = space => Boolean(space.machine) && this.folded.has(machineKey(space.machine));
+    const near = groups.filter(({ space }) => !away(space));
+    const sessions = near.flatMap(p => p.sessions.map(s => ({ ...s, group: spaceName(p.space) })));
+    const waiting = sessions.filter(s => s.tab.status === "blocked" && !snoozedUntil(s.tab)).sort((a, b) => (a.tab.changed_at ?? 0) - (b.tab.changed_at ?? 0));
+    const settled = sessions.filter(s => s.tab.settled)
+      .sort((a, b) => (b.tab.settled_at ?? 0) - (a.tab.settled_at ?? 0));
+    const snoozed = sessions.filter(s => snoozedUntil(s.tab)).sort((a, b) => snoozedUntil(a.tab) - snoozedUntil(b.tab));
+    const open = sessions.filter(s => !s.tab.settled && !snoozedUntil(s.tab));
+    const visible = group => group.sessions.filter(({ tab, space }) => !tab.settled && !snoozedUntil(tab) && (!this.folded.has(group.space.id) || (tab.active && space.active)));
+    this.order = near.flatMap(visible).map(({ tab }) => tab.id);
+    this.anchor ??= this.order.find(id => open.some(({ tab, space }) => tab.id === id && tab.active && space.active));
+    const picked = [...new Set([...waiting.map(({ tab }) => tab.id), ...this.order])].filter(id => this.picked.has(id));
+    this.picking = picked.length > 0;
+    const isFolded = ({ name }) => this.folded.has(machineKey(name));
+    const machineRow = machine => this.machineHeader(t, machine, groups.filter(({ space }) => space.machine === machine.name));
+    const known = otherMachines();
+    const lost = [...new Set(groups.map(({ space }) => space.machine))].filter(name => name && !known.some(m => m.name === name)).map(name => ({ name, layout: "unavailable" }));
+    if (!checking()) setAgentOrder(open.flatMap(({ tab }) => agents().filter(a => a.tab === tab.id).map(a => a.address)));
+    return v_flex().size_full().min_h(0).text_size(13)
+      .child(this.picking ? this.pickedBar(t, picked) : h_flex().h(28).ml(8).mr(12).mt(2).gap(6).flex_none().items_center()
+        .child(h_flex().h(28).flex_1().min_w(0).px(9).gap(8).items_center().rounded(7).id("nested-search").bg(t.hover).text_color(t.dim)
+          .hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer().on_click(() => run("app.palette"))
+          .child(icon("search", 14)).child(div().min_w(0).truncate().text_size(12.5).child("Search or run")))
+        .child(button(t, "space-add", "folder-plus", "Add a space or machine", () => popup({ part: "menu", machines: true }, 31 * (otherMachines().length + 2) + 14))))
+      .when(waiting.length > 0, el => el.child(v_flex().flex_none().max_h("35%").mt(4).px(8)
+        .child(h_flex().h(30).px(8).flex_none().items_center().text_size(11.5).font_medium().text_color(t.blocked).child("Needs you"))
+        .child(v_flex().id("waiting-list").min_h(0).overflow_y_scrollbar().mode("hover")
+          .children(waiting.map(s => this.session(t, s, all, "waiting"))))))
+      .child(v_flex().id("nested-list").flex_1().min_h(0).mt(8).px(8).pb(8).overflow_y_scrollbar().mode("hover")
+        .children([{ name: null }, ...[...known, ...lost].filter(machine => !isFolded(machine))].flatMap(machine => [
+          ...(machine.name ? [machineRow(machine)] : []),
+          ...near.filter(({ space }) => space.machine === machine.name).flatMap(group => {
+            const unfolded = !this.folded.has(group.space.id);
+            return [this.draggable(t, group, groups, [this.header(t, group, unfolded), ...visible(group).map(s => this.session(t, s, all)), div().h(8).flex_none()])];
+          })])))
+      .when(snoozed.length > 0, el => el.child(v_flex().flex_none().max_h("30%").px(8).py(4).border_t(1).border_color(t.border)
+        .child(h_flex().id("snoozed-toggle").h(28).px(6).gap(6).flex_none().items_center().rounded(7).text_size(12).text_color(t.muted)
+          .hover(s => s.bg(t.hover)).cursor_pointer().on_click((_e, cx) => { this.snoozedOpen = !this.snoozedOpen; cx.notify(); })
+          .child(icon(this.snoozedOpen ? "chevron-down" : "chevron-right", 12)).child("Snoozed")
+          .child(div().text_color(t.dim).child(String(snoozed.length))).child(div().flex_1())
+          .when(snoozed.some(s => s.tab.status === "blocked"), el => el.child(mark("blocked", t))))
+        .when(this.snoozedOpen, el => el.child(v_flex().id("snoozed-list").min_h(0).overflow_y_scrollbar().mode("hover")
+          .children(snoozed.map(s => this.session(t, s, all, "snoozed")))))))
+      .when(settled.length > 0, el => el.child(v_flex().flex_none().max_h("40%").px(8).py(4).border_t(1).border_color(t.border)
+        .child(h_flex().id("settled-toggle").h(28).px(6).gap(6).flex_none().items_center().rounded(7).text_size(12).text_color(t.muted)
+          .hover(s => s.bg(t.hover)).cursor_pointer().on_click((_e, cx) => { this.settledOpen = !this.settledOpen; cx.notify(); })
+          .child(icon(this.settledOpen ? "chevron-down" : "chevron-right", 12)).child("Settled")
+          .child(div().text_color(t.dim).child(String(settled.length))).child(div().flex_1())
+          .child(this.closeButtons(t, settled.map(({ tab }) => tab.id))))
+        .when(this.settledOpen, el => el.child(v_flex().id("settled-list").min_h(0).overflow_y_scrollbar().mode("hover")
+          .children(settled.map(s => this.session(t, s, all, "settled")))))))
+      .when([...known, ...lost].some(isFolded), el => el.child(v_flex().flex_none().px(8).pb(4).border_t(1).border_color(t.border)
+        .children([...known, ...lost].filter(isFolded).map(machineRow))));
+  }
+
+  /** Stands in for the tab row: what is on screen, and the side panels. */
+  top(t) {
+    const root = layout(), w = window();
+    const sidebar = findNode(root, "sidebar");
+    const margin = findNode(root, "sheet-left-margin");
+    if (margin && !checking() && Boolean(margin.hidden) === Boolean(sidebar?.hidden))
+      run(sidebar?.hidden ? "layout.show" : "layout.hide", { id: margin.id });
+    const lights = sidebar?.hidden && w?.platform === "macos" && !w.fullscreen ? 76 / settings().zoom : 12;
+    const space = spaces().find(s => s.active);
+    const tab = space?.tabs.find(tab => tab.active);
+    const toggle = (id, label, path, on, action) => h_flex().id(`panel-${id}`).h(28).px(9).gap(6).flex_none().items_center().rounded(7)
+      .text_size(12.5).cursor_pointer().text_color(on ? t.foreground : t.muted).when(on, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
+      .tooltip(shortcutTip(id, label)).on_mouse_down("left", stop).on_click(action).child(svg(path).size(14)).child(label);
+    const session = tab && !isPage(tab);
+    const panelButton = (id, label, path) => toggle(id, label, path, panelShown(id), () => togglePanel(id));
+    return h_flex().id("nested-top").size_full().pl(lights).pr(12).gap(8).items_center()
+      .when(Boolean(sidebar?.hidden), el => el.child(button(t, "sidebar-show", "sidebar", "Show sidebar", () => run("layout.show", { id: "sidebar" }))))
+      .child(h_flex().flex_1().min_w(0).gap(7).items_center().text_size(13)
+        .when(Boolean(space), el => el.child(div().flex_none().max_w(200).truncate().text_color(t.dim).child(spaceName(space))))
+        .when(Boolean(session), el => el.child(div().flex_none().text_color(t.dim).child("/"))
+          .child(div().min_w(0).truncate().font_medium().child(sessionName(tab, leadOf(tab, panes()))))))
+      .when(Boolean(session), el => el.child(toggle("terminal", "Terminal", "mods/workspace-chrome/terminal.svg", sideTerminal(tab).shown, () => toggleTerminal(tab, space)))
+        .when(!space.machine && sideTerminal(tab).shown, el => el.child(h_flex().id("terminal-private").size(26).flex_none().items_center().justify_center().rounded(6).cursor_pointer()
+          .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", stop)
+          .tooltip(isPrivate(tab) ? "Private: Claude isn't told what you run here" : "Claude can see what you run here. Click to make it private")
+          .on_click(() => { setPrivate(tab, !isPrivate(tab)).catch(e => notify({ title: "Couldn't change that", body: String(e), level: "error" })); })
+          .child(svg(`mods/nested-sessions/${isPrivate(tab) ? "eye-off" : "eye"}.svg`).size(14)))))
+      .child(panelButton("files", "Files", "mods/files/file.svg"))
+      .child(panelButton("changes", "Changes", "mods/changes/changes.svg"));
+  }
+
+  items() {
+    const { tab: id, space: spaceId, models, agent, snooze: ids, machines: choosing } = props();
+    if (choosing) return [
+      ["Space on this computer", "monitor", () => addSpace(null)],
+      ...otherMachines().map(({ name }) => [`Space on ${name}`, "server", () => addSpace(name)]),
+      ["Add a machine", "plus", () => run("mod.open", { name: "machine-add" })],
+    ];
+    if (ids) return snoozeTimes().map(([label, until]) => [label, "clock", () => snooze(ids, until)]);
+    if (id) {
+      const tab = spaces().flatMap(s => s.tabs).find(tab => tab.id === id);
+      return tab ? [
+        ["Rename", "square-pen", () => run("tab.rename", { id })],
+        ...(tab.settled ? [["Bring back", "archive", () => run("tab.unsettle", { id })]] : props().picking ? [] : [
+          snoozedUntil(tab) ? ["End snooze", "clock", () => wake([id])] : ["Snooze", "clock", () => snoozeMenu([id])],
+          ["Settle", "archive", () => settle(id)]]),
+        ["Close", "x", () => close(id)],
+      ] : [];
+    }
+    const space = spaces().find(s => s.id === spaceId);
+    if (!space) return [];
+    if (models) {
+      const { [agent]: chosen, ...others } = defaultsOf(space).models;
+      const pick = model => () => setDefaults(space, { models: model ? { ...others, [agent]: model } : others });
+      return [["Default", chosen ? null : "check", pick(null)], ...models.map(m => [m.name, m.id === chosen?.id ? "check" : null, pick(m)])];
+    }
+    return [
+      ...this.agents.slice(0, 5).map(a => [`New ${a.name} session`, "plus", () => newSession(space, a)]),
+      ["New terminal", "terminal", () => newSession(space, null)],
+      ...(space.machine ? [] : [["Change folder", "folder", () => pickSpaceFolder(space)]]),
+      ["Rename", "square-pen", () => run("space.rename", { id: space.id })],
+      ...(isDefault(space) ? [] : [["Close space", "x", () => run("space.close", { id: space.id })]]),
+    ];
+  }
+
+  menu(t) {
+    const items = this.items();
+    const choose = item => { closeOverlay(props().overlay); item?.[2](); };
+    return v_flex().id("nested-menu").track_focus(this.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape") closeOverlay(props().overlay);
+        else if (e.key === "enter") choose(items[this.at]);
+        else if (e.key === "down" || e.key === "up") this.at = (this.at + (e.key === "down" ? 1 : items.length - 1)) % items.length;
+        else return;
+        cx.stop_propagation();
+        cx.notify();
+      })
+      .children(items.map((item, i) => h_flex().id(`item-${i}`).h(31).px(8).gap(9).flex_none().rounded(7).items_center().text_color(t.foreground)
+        .when(i === this.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer().on_click(() => choose(item))
+        .child(item[1] ? icon(item[1], 14).text_color(t.muted) : div().size(14).flex_none()).child(div().flex_1().min_w(0).truncate().child(item[0]))));
+  }
+
+  render() {
+    const t = theme();
+    if (this.part === "menu") return this.menu(t);
+    if (this.page) return this.page.render(t);
+    return this.part === "top" ? this.top(t) : this.list(t);
+  }
+}

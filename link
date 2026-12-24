@@ -1,0 +1,12 @@
+#!/bin/sh
+# Links this folder into Herdr's. Also reloads it: Herdr doesn't see edits made behind a link.
+set -e
+repo=$(cd "$(dirname "$0")" && pwd)
+app=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
+for item in mods/nested-sessions mods/nested-toast layouts/nested-sessions.json keys.json; do
+  if [ -e "$app/$item" ] && [ ! -L "$app/$item" ]; then
+    mkdir -p "$app/replaced"
+    mv "$app/$item" "$app/replaced/$(basename "$item").$(date +%Y%m%d-%H%M%S)"
+  fi
+  ln -sfn "$repo/$item" "$app/$item"
+done

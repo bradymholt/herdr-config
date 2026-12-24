@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Nested sessions",
+  "palette": [{ "title": "Search past conversations", "command": "nested-sessions.find", "group": "App", "words": "find history resume" }]
+}

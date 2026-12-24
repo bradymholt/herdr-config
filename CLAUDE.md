@@ -1,0 +1,4 @@
+- Edit files here, not through `~/.config/herdr-app`, then run `./link`: Herdr doesn't see edits made behind a link
+- After each change run `herdr-app check mods/<name>` from `~/.config/herdr-app`, then `herdr-app status` for errors
+- Herdr's API is described in `~/.config/herdr-app/AGENTS.md` and `herdr.d.ts`
+- The app is in use while you work: don't switch tabs, and close only windows you opened
