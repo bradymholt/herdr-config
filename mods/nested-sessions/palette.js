@@ -19,7 +19,7 @@ const COMMANDS = [
   ["Show or hide terminal", "terminal", "nested-sessions.terminal", {}, "toggle shell console", true],
   ["Show or hide files", "folder", "nested-sessions.files", {}, "toggle explorer browse"],
   ["Show or hide changes", "git-compare", "nested-sessions.changes", {}, "toggle git diff"],
-  ["Show or hide browser", "monitor", "nested-sessions.browser", {}, "chrome web page site", true],
+  ["Open browser", "monitor", "nested-sessions.browser", {}, "chrome web page site", true],
   ["Show or hide sidebar", "sidebar", "layout.toggle", { id: "sidebar" }, "toggle"],
   ["Search past conversations", "search", "nested-sessions.find", {}, "find history resume"],
   ["Search in terminal", "search", "terminal.search", {}, "find", true],
