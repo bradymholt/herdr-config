@@ -22,6 +22,7 @@ const COMMANDS = [
   ["Open browser", "monitor", "nested-sessions.browser", {}, "chrome web page site", true],
   ["Show or hide sidebar", "sidebar", "layout.toggle", { id: "sidebar" }, "toggle"],
   ["Search past conversations", "search", "nested-sessions.find", {}, "find history resume"],
+  ["Show ports", "monitor", "nested-sessions.ports", {}, "localhost dev server listening stop kill"],
   ["Search in terminal", "search", "terminal.search", {}, "find", true],
   ["New terminal", "terminal", "tab.new", {}, "shell console"],
   ["Add a space or machine…", "folder-plus", "nested-sessions.add", {}, "new folder project repo ssh"],

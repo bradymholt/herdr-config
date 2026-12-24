@@ -2,6 +2,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, knownAgents, openOverlay, run, setShared, shared, updates, window } from "herdr";
 import { icon, programIcon } from "./parts.js";
+import { openPorts, ports, scanPorts } from "./ports.js";
 import { readUsage } from "./usage.js";
 
 const EVERY = 600_000;
@@ -18,12 +19,24 @@ export class Footer {
     if (checking()) return;
     this.asked = shared(ASKED);
     this.load(cx);
+    this.scan(cx);
+    cx.timer.every(5000, cx => { if (window()?.visible) this.scan(cx); });
     cx.timer.every(1000, cx => {
       const asked = shared(ASKED);
       const due = window()?.visible && Date.now() - (usage().at ?? 0) > EVERY;
       if (asked === this.asked && !due) return;
       this.asked = asked;
       this.load(cx);
+    });
+  }
+
+  scan(cx) {
+    if (this.scanning) return;
+    this.scanning = true;
+    cx.spawn(async () => {
+      try { await scanPorts(); }
+      catch (e) { console.log(`nested-sessions: ports: ${e}`); }
+      finally { this.scanning = false; }
     });
   }
 
@@ -59,6 +72,9 @@ export class Footer {
           .tooltip(`${agent.name}, ${top.name}${top.note ? `: ${top.note}` : ""}`)
           .child(programIcon(agent, t)).child(div().text_color(colorOf(top.used, t, t.muted)).child(`${top.used}%`)))))
       .child(div().flex_1())
+      .when(ports().length > 0, el => el.child(h_flex().id("foot-ports").h(26).px(6).gap(5).flex_none().items_center().rounded(7).cursor_pointer().text_size(12).text_color(t.dim)
+        .hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("Ports your spaces have open").on_click(() => openPorts("popup"))
+        .child(svg("mods/nested-sessions/plug.svg").size(14)).child(String(ports().length))))
       .child(button("foot-settings", "Settings", () => run("app.settings")).child(icon("settings", 15))
         .when(Boolean(app.ready || (app.available && !(mode === "auto" && app.downloading))), el => el.child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent))));
   }

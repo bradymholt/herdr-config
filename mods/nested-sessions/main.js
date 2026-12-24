@@ -10,6 +10,7 @@ import { askIn, Asks, isPrivate, setPrivate, shellFor } from "./ask.js";
 import { FindDialog } from "./find.js";
 import { checkSnoozed, setSnoozed, snoozedUntil, snoozeTimes, timeLabel, wake } from "./snooze.js";
 import { resumeOpened, stop as stopSession, stoppedAs } from "./stop.js";
+import { openPorts, PortsCard } from "./ports.js";
 import { noteShown, Switcher, switchSession } from "./switcher.js";
 import { Footer, UsageCard } from "./usage-view.js";
 import { inspect, listWorktrees, worktreeOf } from "./worktrees.js";
@@ -247,6 +248,7 @@ async function command(name) {
   if (name === "palette") return closePalette() || openOverlay({ mod: "nested-sessions", kind: "dialog", width: 680, height: 478, props: { part: "palette" } });
   if (name === "add") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 220, props: { part: "menu", machines: true } });
   if (name === "find") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 680, height: 478, props: { part: "find" } });
+  if (name === "ports") return openPorts("dialog");
   const space = spaces().find(s => s.active);
   const tab = space?.tabs.find(tab => tab.active);
   if (!tab || isPage(tab)) return;
@@ -298,6 +300,7 @@ export default class NestedSessions extends View {
     if (this.part === "foot") this.page = new Footer(cx);
     if (this.part === "add") this.page = new AddSpaceDialog(cx);
     if (this.part === "palette") this.page = new PaletteDialog(cx);
+    if (this.part === "ports") this.page = new PortsCard(cx);
     if (this.part === "switcher") this.page = new Switcher(cx);
     if (this.part === "find") this.page = new FindDialog(cx);
     if (this.part === "usage-card") this.page = new UsageCard();
