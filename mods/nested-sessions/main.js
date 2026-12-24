@@ -4,7 +4,7 @@ import { agents, checking, closeOverlay, keys, knownAgents, layout, machines, ne
 import { adoptDefault, checkout, cwdOf, defaultsOf, doWaiting, folderOf, isDefault, isPage, later, leadOf, newDefaultSession, newSpace, NO_DEFAULT, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, tilde } from "./data.js";
 import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
 import { closePalette, PaletteDialog } from "./palette.js";
-import { formatShortcut, icon, mark, programIcon, WORDS } from "./parts.js";
+import { ago, badge, formatShortcut, icon, mark, programIcon, WORDS } from "./parts.js";
 import { AddSpaceDialog } from "./add.js";
 import { askIn, Asks, isPrivate, setPrivate, shellFor } from "./ask.js";
 import { FindDialog } from "./find.js";
@@ -291,6 +291,7 @@ export default class NestedSessions extends View {
     if (this.part === "usage-card") this.page = new UsageCard();
     if (this.part !== "list") return;
     this.checkouts = {};
+    this.branches = {};
     this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]"));
     this.used = JSON.parse(localStorage.getItem("used") ?? "{}");
     this.settledOpen = false;
@@ -300,6 +301,8 @@ export default class NestedSessions extends View {
     if (checking()) return;
     this.lookUp(cx);
     cx.timer.every(1000, cx => { if (window()?.visible) this.lookUp(cx); });
+    this.lookUpBranches(cx);
+    cx.timer.every(5000, cx => { if (window()?.visible) this.lookUpBranches(cx); });
     cx.timer.every(300, () => { resumeOpened(); checkSnoozed(); });
     cx.timer.every(60_000, cx => {
       this.settleQuiet();
@@ -350,6 +353,34 @@ export default class NestedSessions extends View {
     }
     this.used = used;
     localStorage.setItem("used", JSON.stringify(used));
+  }
+
+  /** The branch each open session is on, following Claude into its worktrees. */
+  lookUpBranches(cx) {
+    if (this.lookingAtBranches) return;
+    this.lookingAtBranches = true;
+    cx.spawn(async cx => {
+      try {
+        const open = this.groups().flatMap(({ sessions }) => sessions).filter(({ tab }) => !tab.settled && !snoozedUntil(tab));
+        const described = await describe(open);
+        const lists = new Map();
+        const treesAt = (folder, on) => {
+          const key = JSON.stringify([on, folder]);
+          if (!lists.has(key)) lists.set(key, listWorktrees(folder, on).catch(() => null));
+          return lists.get(key);
+        };
+        const found = await Promise.all(described.map(async (session, i) => {
+          const trees = session.cwd ? await treesAt(session.cwd, open[i].space.machine) : null;
+          return [open[i].tab.id, trees ? (worktreeOf(session, trees) ?? trees[0]).branch : null];
+        }));
+        const branches = Object.fromEntries(found);
+        if (JSON.stringify(branches) === JSON.stringify(this.branches)) return;
+        this.branches = branches;
+        cx.notify();
+      } catch (e) {
+        console.log(`nested-sessions: branches: ${e}`);
+      } finally { this.lookingAtBranches = false; }
+    });
   }
 
   /** One entry per space. A worktree's sessions are listed under its main checkout when that is open too. */
@@ -492,11 +523,12 @@ export default class NestedSessions extends View {
     const hovered = this.hovered === `space-${space.id}`;
     const on = space.active && space.tabs.some(tab => tab.active && isPage(tab));
     const status = URGENCY.find(s => s !== "idle" && sessions.some(({ tab }) => !tab.settled && !snoozedUntil(tab) && tab.status === s));
-    return h_flex().id(`space-${space.id}`).h(30).pl(8).pr(4).gap(6).flex_none().items_center().rounded(7)
+    return h_flex().id(`space-${space.id}`).h(30).pl(8).pr(4).gap(8).flex_none().items_center().rounded(7)
       .when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover))).cursor_pointer().tooltip(tilde(folderOf(space)) ?? "No folder chosen yet")
       .on_mouse_down("left", () => { if (!isDefault(space)) this.dragging = space.id; })
       .on_hover(this.hover(`space-${space.id}`)).on_click(() => empty ? newDefaultSession() : openPage(space))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); if (!empty) popup({ part: "menu", space: space.id }, 360); })
+      .child(badge(space, spaceName(space), t, isDefault(space)))
       .child(div().flex_initial().min_w(0).truncate().text_size(14).font_bold().text_color(t.foreground).child(spaceName(space)))
       .child(h_flex().id(`fold-${space.id}`).size(20).ml(-4).flex_none().items_center().justify_center().rounded(5).text_color(t.dim)
         .hover(s => s.bg(t.selected).text_color(t.foreground)).tooltip(open ? "Fold" : "Unfold").on_mouse_down("left", stop)
@@ -518,28 +550,38 @@ export default class NestedSessions extends View {
     const loud = status === "blocked" || status === "done";
     const until = snoozedUntil(tab);
     const open = !tab.settled && !until;
-    const days = open && !on && !WORDS[status] && !askIn(tab) ? Math.floor((Date.now() - (this.used[tab.id] ?? Date.now())) / 86_400_000) : 0;
-    // What the row leaves for the name once its buttons show, at about 6.5 px a letter.
-    const room = ((findNode(layout(), "sidebar")?.size?.px ?? 268) - 94 - (worktree ? 20 : 0) - (group ? 98 : 0)) / 6.5;
+    // What's left for the name, at about 6.5 px a letter.
+    const room = ((findNode(layout(), "sidebar")?.size?.px ?? 268) - (open ? 34 : 72 + (worktree ? 20 : 0) + (group ? 98 : 0))) / 6.5;
     const vivid = on || hovered || status === "working" || status === "blocked";
-    return h_flex().id(`session-${row}`).h(30).pl(8).pr(4).gap(8).flex_none().items_center().rounded(7).cursor_pointer()
+    const base = el => el.id(`session-${row}`).pl(8).pr(4).flex_none().rounded(7).cursor_pointer()
       .when(on, el => el.bg(t.selected)).when(!on && picked, el => el.bg(t.hover)).when(!on, el => el.hover(s => s.bg(t.hover)))
       .on_hover(this.hover(row))
       .on_click((e, cx) => this.click(tab, e, cx))
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); popup({ part: "menu", tab: tab.id, picking: this.picking }, 145); })
-      .child(picked ? icon("check", 14).text_color(t.accent) : div().flex_none().opacity(vivid ? 1 : 0.4).child(programIcon(stoppedAs(tab)?.program ?? lead?.program, t)))
-      .child(div().id(`name-${row}`).when(name.length > room, el => el.tooltip(name)).flex_1().min_w(0).truncate().text_color(open || on ? t.foreground : t.muted).opacity(on || picked || loud || hovered || !open ? 1 : 0.8).when(loud, el => el.font_medium()).child(name))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); popup({ part: "menu", tab: tab.id, picking: this.picking }, 145); });
+    const program = picked ? icon("check", 14).text_color(t.accent) : div().flex_none().opacity(vivid ? 1 : 0.4).child(programIcon(stoppedAs(tab)?.program ?? lead?.program, t));
+    const title = div().id(`name-${row}`).when(name.length > room, el => el.tooltip(name)).min_w(0).truncate()
+      .text_color(open || on ? t.foreground : t.muted).opacity(on || picked || loud || hovered || !open ? 1 : 0.8).when(loud, el => el.font_medium()).child(name);
+    const small = text => div().flex_none().pr(4).text_size(11.5).text_color(t.dim).child(text);
+    if (open) {
+      const place = [group, this.branches[tab.id] ?? worktree ?? (tab.id in this.branches ? "No branch" : null)].filter(Boolean).join(" · ");
+      return base(v_flex()).h(50).mb(2).justify_center()
+        .child(h_flex().h(20).pr(4).items_center().child(title.flex_1()))
+        .child(h_flex().h(20).gap(7).items_center().child(program)
+          .child(div().id(`branch-${row}`).when(place.length > room - 16, el => el.tooltip(place)).flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(place))
+          .when(hovered && !this.picking, el => el.child(h_flex().flex_none()
+            .child(button(t, `snooze-${row}`, "clock", shortcutTip("snooze", "Snooze"), () => snoozeMenu([tab.id])))
+            .child(button(t, `settle-${row}`, "archive", shortcutTip("settle", "Settle"), () => settle(tab.id)))))
+          .when((!hovered || this.picking) && Boolean(WORDS[status]), el => el.child(h_flex().flex_none().gap(6).pr(4).items_center()
+            .when(list !== "waiting", el => el.child(div().text_size(11.5).text_color(t[status]).child(WORDS[status]))).child(mark(status, t))))
+          .when((!hovered || this.picking) && !WORDS[status] && Boolean(this.used[tab.id]), el => el.child(small(ago(this.used[tab.id])))));
+    }
+    return base(h_flex()).h(30).gap(8).items_center().child(program).child(title.flex_1())
       .when(Boolean(worktree), el => el.child(icon("branch", 12).id(`worktree-${row}`).text_color(t.dim).tooltip(`Worktree: ${worktree}`)))
       .when(Boolean(group), el => el.child(div().max_w(90).truncate().text_size(11).text_color(t.dim).child(group)))
-      .when(hovered && open && !this.picking, el => el.child(h_flex().flex_none()
-        .child(button(t, `snooze-${row}`, "clock", shortcutTip("snooze", "Snooze"), () => snoozeMenu([tab.id])))
-        .child(button(t, `settle-${row}`, "archive", shortcutTip("settle", "Settle"), () => settle(tab.id)))))
-      .when(!hovered && days > 0, el => el.child(div().flex_none().pr(4).text_size(11.5).text_color(t.dim).child(`${days}d`)))
       .when(hovered && Boolean(until), el => el.child(button(t, `wake-${row}`, "x", "End snooze", () => wake([tab.id]))))
-      .when(!hovered && Boolean(until), el => el.child(div().flex_none().pr(4).text_size(11.5).text_color(t.dim).child(timeLabel(until))))
+      .when(!hovered && Boolean(until), el => el.child(small(timeLabel(until))))
       .when(hovered && tab.settled, el => el.child(button(t, `close-${row}`, "x", "Close", () => close(tab.id))))
-      .when((!hovered || (this.picking && open)) && Boolean(WORDS[status]), el => el.child(h_flex().flex_none().gap(6).pr(4).items_center()
-        .when(list !== "waiting" && !until, el => el.child(div().text_size(11.5).text_color(t[status]).child(WORDS[status]))).child(mark(status, t))));
+      .when(!hovered && Boolean(WORDS[status]), el => el.child(h_flex().flex_none().pr(4).items_center().child(mark(status, t))));
   }
 
   list(t) {

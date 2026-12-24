@@ -2,17 +2,10 @@ import { div } from "gpui-kit";
 import { h_flex, Input, InputState, v_flex } from "gpui-base";
 import { appHome, closeOverlay, exec, hc, home, notify, panes, props, readTextFile, run, spaces } from "herdr";
 import { folderOf, isDefault, later, tilde } from "./data.js";
-import { icon } from "./parts.js";
+import { ago, icon } from "./parts.js";
 import { stoppedTabOf } from "./stop.js";
 
 const ROW = 52, LIST = 416;
-
-function ago(time) {
-  const minutes = Math.floor((Date.now() - time) / 60_000);
-  if (minutes < 60) return minutes < 1 ? "now" : `${minutes}m`;
-  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
-  return `${Math.floor(minutes / 1440)}d`;
-}
 
 /** The tab that has a conversation open, if any. */
 async function openTabOf(id) {
