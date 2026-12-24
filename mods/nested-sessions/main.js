@@ -619,9 +619,9 @@ export default class NestedSessions extends View {
       .child(v_flex().id("nested-list").flex_1().min_h(0).mt(8).px(8).pb(8).overflow_y_scrollbar().mode("hover")
         .children([{ name: null }, ...[...known, ...lost].filter(machine => !isFolded(machine))].flatMap(machine => [
           ...(machine.name ? [machineRow(machine)] : []),
-          ...near.filter(({ space }) => space.machine === machine.name).flatMap(group => {
+          ...near.filter(({ space }) => space.machine === machine.name).flatMap((group, i) => {
             const unfolded = !this.folded.has(group.space.id);
-            return [this.draggable(t, group, groups, [this.header(t, group, unfolded), ...visible(group).map(s => this.session(t, s, all)), div().h(8).flex_none()])];
+            return [this.draggable(t, group, groups, [...(i ? [div().h(1).mx(8).mb(8).flex_none().bg(t.border).opacity(0.7)] : []), this.header(t, group, unfolded), ...visible(group).map(s => this.session(t, s, all)), div().h(8).flex_none()])];
           })])))
       .when(snoozed.length > 0, el => el.child(v_flex().flex_none().max_h("30%").px(8).py(4).border_t(1).border_color(t.border)
         .child(h_flex().id("snoozed-toggle").h(28).px(6).gap(6).flex_none().items_center().rounded(7).text_size(12).text_color(t.muted)
