@@ -558,16 +558,16 @@ export default class NestedSessions extends View {
       .on_hover(this.hover(row))
       .on_click((e, cx) => this.click(tab, e, cx))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); popup({ part: "menu", tab: tab.id, picking: this.picking }, 145); });
-    const program = picked ? icon("check", 14).text_color(t.accent) : div().flex_none().opacity(vivid ? 1 : 0.4).child(programIcon(stoppedAs(tab)?.program ?? lead?.program, t));
+    const program = picked ? icon("check", 14).text_color(t.accent) : div().flex_none().opacity(vivid ? 1 : open ? 0.8 : 0.4).child(programIcon(stoppedAs(tab)?.program ?? lead?.program, t));
     const title = div().id(`name-${row}`).when(name.length > room, el => el.tooltip(name)).min_w(0).truncate()
-      .text_color(open || on ? t.foreground : t.muted).opacity(on || picked || loud || hovered || !open ? 1 : 0.8).when(loud, el => el.font_medium()).child(name);
-    const small = text => div().flex_none().pr(4).text_size(11.5).text_color(t.dim).child(text);
+      .text_color(open || on ? t.foreground : t.muted).opacity(on || picked || loud || hovered || !open ? 1 : 0.92).when(loud, el => el.font_medium()).child(name);
+    const small = text => div().flex_none().pr(4).text_size(11.5).text_color(open ? t.muted : t.dim).child(text);
     if (open) {
       const place = [group, this.branches[tab.id] ?? worktree ?? (tab.id in this.branches ? "No branch" : null)].filter(Boolean).join(" · ");
       return base(v_flex()).h(50).mb(2).justify_center()
         .child(h_flex().h(20).pr(4).items_center().child(title.flex_1()))
         .child(h_flex().h(20).gap(7).items_center().child(program)
-          .child(div().id(`branch-${row}`).when(place.length > room - 16, el => el.tooltip(place)).flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(place))
+          .child(div().id(`branch-${row}`).when(place.length > room - 16, el => el.tooltip(place)).flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(place))
           .when(hovered && !this.picking, el => el.child(h_flex().flex_none()
             .child(button(t, `snooze-${row}`, "clock", shortcutTip("snooze", "Snooze"), () => snoozeMenu([tab.id])))
             .child(button(t, `settle-${row}`, "archive", shortcutTip("settle", "Settle"), () => settle(tab.id)))))
