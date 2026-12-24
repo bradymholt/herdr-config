@@ -166,13 +166,23 @@ function sideTerminal(tab) {
 }
 
 /** Opens a terminal beside the session. Hiding it zooms the session, so what runs in it carries on. */
+// The page each session's browser was on when its pane was closed, which also closes the page.
+const lastPages = new Map();
+
 /** Shows the session's page in a pane beside it, or closes that pane. */
 async function toggleBrowser(tab, space) {
   if (space.machine) return notify({ title: "The browser only works with sessions on this computer", level: "info" });
   const mine = panes().filter(p => p.tab === tab.id), view = mine.find(isBrowser);
-  if (view) return run("pane.close", { pane: view.pane });
-  const command = `${home()}/.local/bin/herdr-web-browser`;
-  const r = await exec(command, ["--owner", leadOf(tab, mine).terminal, "show"], { timeout: 30_000 }).catch(e => ({ code: 1, stderr: String(e) }));
+  const browser = args => exec(`${home()}/.local/bin/herdr-web-browser`, ["--owner", leadOf(tab, mine).terminal, ...args], { timeout: 30_000 })
+    .catch(e => ({ code: 1, stdout: "", stderr: String(e) }));
+  if (view) {
+    const page = (await browser(["eval", "location.href"])).stdout.trim();
+    if (/^(https?|file):/.test(page)) lastPages.set(tab.id, page);
+    else lastPages.delete(tab.id);
+    return run("pane.close", { pane: view.pane });
+  }
+  const page = lastPages.get(tab.id);
+  const r = await browser(page ? ["open", page, "--show"] : ["show"]);
   if (r.code !== 0) notify({ title: "Couldn't open the browser", body: r.stderr.trim().split("\n").pop(), level: "error" });
 }
 
