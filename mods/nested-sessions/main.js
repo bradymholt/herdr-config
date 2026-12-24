@@ -1,8 +1,9 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, appHome, checking, closeOverlay, exec, keys, knownAgents, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
-import { adoptDefault, checkout, cwdOf, defaultsOf, doWaiting, folderOf, isDefault, isPage, later, leadOf, newDefaultSession, newSpace, NO_DEFAULT, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, tilde } from "./data.js";
+import { adoptDefault, checkout, cwdOf, defaultsOf, doWaiting, folderOf, isDefault, isPage, later, leadOf, newDefaultSession, newSpace, NO_DEFAULT, newSession, openPage, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, tilde } from "./data.js";
 import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
+import { closeTab } from "./closing.js";
 import { closePalette, PaletteDialog } from "./palette.js";
 import { ago, badge, formatShortcut, icon, mark, programIcon, WORDS } from "./parts.js";
 import { AddSpaceDialog } from "./add.js";
@@ -87,12 +88,6 @@ function moveGroup(groups, from, to) {
   });
 }
 
-function openPage(space) {
-  const page = space.tabs.find(tab => isPage(tab));
-  if (page) run("tab.select", { id: page.id });
-  else run("tab.new", { space: space.id, name: "Overview", mod: "nested-sessions", props: { part: "page", space: space.id } });
-}
-
 /** A session's worktree, if it has one, and whether it holds work that exists nowhere else. */
 async function treeOf(tab, space) {
   const [session] = await describe([{ tab }]);
@@ -147,7 +142,7 @@ async function close(id) {
   const folder = session.cwd || folderOf(space);
   const trees = folder ? await listWorktrees(folder, space.machine).catch(() => null) : null;
   const tree = trees && worktreeOf(session, trees);
-  if (!tree) return run("tab.close", { id });
+  if (!tree) return closeTab(id);
   openOverlay({ mod: "nested-sessions", kind: "dialog", width: 460,
     props: { part: "close", tab: id, name: session.name, tree, main: trees[0].path, machine: space.machine } });
 }
@@ -251,11 +246,11 @@ async function command(name) {
   if (name === "ports") return openPorts("dialog");
   const space = spaces().find(s => s.active);
   const tab = space?.tabs.find(tab => tab.active);
+  if (tab && name === "close") return isPage(tab) ? closeTab(tab.id) : close(tab.id);
   if (!tab || isPage(tab)) return;
   if (name === "terminal") return toggleTerminal(tab, space);
   if (name === "browser") return showBrowser(tab, space);
   if (name === "settle") return settle(tab.id);
-  if (name === "close") return close(tab.id);
   if (name === "snooze") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 220, props: { part: "menu", snooze: [tab.id] } });
 }
 

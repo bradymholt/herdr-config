@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, exec, knownAgents, openOverlay, panes, props, run, setShared, shared, spaces } from "herdr";
+import { closeTab } from "./closing.js";
 import { commandOf, cwdOf, defaultsOf, folderOf, isPage, leadOf, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, tilde } from "./data.js";
 import { snoozedUntil } from "./snooze.js";
 import { stoppedAs } from "./stop.js";
@@ -302,12 +303,12 @@ export class CloseDialog {
     const { tab, tree, main, machine, overlay } = props();
     if (!remove) {
       closeOverlay(overlay);
-      run("tab.close", { id: tab, confirmed: true });
+      closeTab(tab, { confirmed: true });
       return;
     }
     this.busy = true;
     cx.notify();
-    run("tab.close", { id: tab, confirmed: true });
+    closeTab(tab, { confirmed: true });
     cx.spawn(async cx => {
       this.error = await removeOnceFree(tree.path, main, machine);
       this.busy = false;

@@ -158,3 +158,9 @@ export async function pickSpaceFolder(space) {
   const folder = await pickFolder({ prompt: "Use for this space" });
   if (folder) setFolder(space, folder);
 }
+
+export function openPage(space) {
+  const page = space.tabs.find(tab => isPage(tab));
+  if (page) run("tab.select", { id: page.id });
+  else run("tab.new", { space: space.id, name: "Overview", mod: "nested-sessions", props: { part: "page", space: space.id } });
+}

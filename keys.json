@@ -65,6 +65,7 @@
     "cmd-k": "nested-sessions.palette",
     "cmd-shift-b": "nested-sessions.browser",
     "cmd-n": "nested-sessions.new",
+    "cmd-w": "nested-sessions.close",
     "cmd-j": "nested-sessions.terminal",
     "cmd-e": "nested-sessions.settle",
     "cmd-s": "nested-sessions.snooze",
