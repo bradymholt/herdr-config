@@ -61,6 +61,7 @@
   },
   "layout:nested-sessions": {
     "cmd-k": "nested-sessions.palette",
+    "cmd-shift-b": "nested-sessions.browser",
     "cmd-n": "nested-sessions.new",
     "cmd-j": "nested-sessions.terminal",
     "cmd-e": "nested-sessions.settle",

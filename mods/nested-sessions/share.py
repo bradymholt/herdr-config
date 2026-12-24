@@ -8,7 +8,7 @@
 import base64, glob, json, os, re, shutil, signal, subprocess, sys, time, uuid
 
 STATE = os.path.expanduser("~/.local/state/herdr-share")
-ASKS, ANSWERS, COMMANDS, GUIDED = (os.path.join(STATE, name) for name in ("asks", "answers", "commands", "guided"))
+ASKS, ANSWERS, COMMANDS, GUIDED = (os.path.join(STATE, name) for name in ("asks", "answers", "commands", "guided-2"))
 OLD = 14 * 86400
 HERE = os.path.abspath(__file__)
 SHORT = HERE.replace(os.path.expanduser("~"), "~", 1)
@@ -19,6 +19,11 @@ When the user asks for a shell command, asks how to do or find out something tha
 They get a notification with a Run button. The script ends when the command does and prints its exit code and output, so end your turn and carry on when it finishes. Add --long-running before the command for a server or watcher. Prefer a form that ends by itself, like ping -c 4.
 To see what they ran there: python3 {SHORT} read [how many, default 1]
 Work you were asked to do yourself stays with your own tools."""
+
+BROWSER = f"""You also share a Chrome window with the user, where this session has its own tab. Prefer it over other browser tools when they should see or use the page too, such as a design, a mockup or a local app you are changing together. It has its own sign-ins, separate from the user's Chrome.
+  python3 {SHORT.replace("share.py", "browser.py")} open <url or file>   opens a page there without interrupting them
+  python3 {SHORT.replace("share.py", "browser.py")} show [url or file]   also brings the window to the front, for when they asked to see it
+Every other playwright-cli command works the same way: snapshot, click <ref>, fill <ref> <text>, eval <function>, screenshot, console, reload."""
 
 
 def save(path, value):
@@ -205,18 +210,19 @@ def hook():
     event = data.get("hook_event_name")
     guided = os.path.join(GUIDED, os.path.basename(data.get("session_id") or "unknown"))
     tab = my_tab()
-    if not tab or sharing(tab)["off"]:
+    if not tab:
         return
-    text = None
-    # Sessions that were already open when this was installed, or private when they started.
+    off, text = sharing(tab)["off"], None
+    guidance = BROWSER if off else f"{GUIDANCE}\n\n{BROWSER}"
+    # Sessions that were already open when this was installed.
     late = event == "UserPromptSubmit" and not os.path.exists(guided)
     if late:
         save(guided, True)
     if event == "SessionStart":
         prune()
-        text = GUIDANCE
+        text = guidance
         save(guided, True)
-    elif event == "UserPromptSubmit":
+    elif event == "UserPromptSubmit" and not off:
         new = [run for run in runs(tab) if not told(run)]
         for run in new:
             tell(run)
@@ -224,7 +230,7 @@ def hook():
             listed = "\n".join(f"- {json.dumps(run['command'][:200], ensure_ascii=False)}: {'still running' if run['code'] is None else 'exit code %d' % run['code']}" for run in new[-10:])
             text = f"Since your last turn the user ran these in the terminal beside this session:\n{listed}\nThey may have nothing to do with this message. If the output matters, read it with: python3 {SHORT} read {min(len(new), 10)}"
     if late:
-        text = "\n\n".join(part for part in (GUIDANCE, text) if part)
+        text = "\n\n".join(part for part in (guidance, text) if part)
     if text:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}))
 

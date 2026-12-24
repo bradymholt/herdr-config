@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, checking, closeOverlay, keys, knownAgents, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
+import { agents, appHome, checking, closeOverlay, exec, keys, knownAgents, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
 import { adoptDefault, checkout, cwdOf, defaultsOf, doWaiting, folderOf, isDefault, isPage, later, leadOf, newDefaultSession, newSpace, NO_DEFAULT, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, tilde } from "./data.js";
 import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
 import { closePalette, PaletteDialog } from "./palette.js";
@@ -166,6 +166,13 @@ function sideTerminal(tab) {
 }
 
 /** Opens a terminal beside the session. Hiding it zooms the session, so what runs in it carries on. */
+/** Brings the shared browser to the front, at this session's tab. */
+async function showBrowser(tab, space) {
+  if (space.machine) return notify({ title: "The browser only works with sessions on this computer", level: "info" });
+  const r = await exec("python3", [`${appHome()}/mods/nested-sessions/browser.py`, "button", tab.id], { timeout: 30_000 }).catch(e => ({ code: 1, stderr: String(e) }));
+  if (r.code !== 0) notify({ title: "Couldn't open the browser", body: r.stderr.trim().split("\n").pop(), level: "error" });
+}
+
 async function toggleTerminal(tab, space) {
   const { lead, side, shown } = sideTerminal(tab);
   if (!lead) return;
@@ -242,6 +249,7 @@ async function command(name) {
   const tab = space?.tabs.find(tab => tab.active);
   if (!tab || isPage(tab)) return;
   if (name === "terminal") return toggleTerminal(tab, space);
+  if (name === "browser") return showBrowser(tab, space);
   if (name === "settle") return settle(tab.id);
   if (name === "close") return close(tab.id);
   if (name === "snooze") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 220, props: { part: "menu", snooze: [tab.id] } });
@@ -671,7 +679,8 @@ export default class NestedSessions extends View {
           .on_click(() => { setPrivate(tab, !isPrivate(tab)).catch(e => notify({ title: "Couldn't change that", body: String(e), level: "error" })); })
           .child(svg(`mods/nested-sessions/${isPrivate(tab) ? "eye-off" : "eye"}.svg`).size(14)))))
       .child(panelButton("files", "Files", "mods/files/file.svg"))
-      .child(panelButton("changes", "Changes", "mods/changes/changes.svg"));
+      .child(panelButton("changes", "Changes", "mods/changes/changes.svg"))
+      .when(Boolean(session) && !space.machine, el => el.child(toggle("browser", "Browser", "mods/nested-sessions/globe.svg", false, () => { showBrowser(tab, space); })));
   }
 
   items() {
