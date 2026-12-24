@@ -60,6 +60,8 @@
     "ctrl-9": "space.select:9"
   },
   "layout:nested-sessions": {
+    "ctrl-tab": "nested-sessions.switch",
+    "ctrl-shift-tab": "nested-sessions.switch-back",
     "cmd-k": "nested-sessions.palette",
     "cmd-shift-b": "nested-sessions.browser",
     "cmd-n": "nested-sessions.new",

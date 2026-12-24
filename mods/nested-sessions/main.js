@@ -10,6 +10,7 @@ import { askIn, Asks, isPrivate, setPrivate, shellFor } from "./ask.js";
 import { FindDialog } from "./find.js";
 import { checkSnoozed, setSnoozed, snoozedUntil, snoozeTimes, timeLabel, wake } from "./snooze.js";
 import { resumeOpened, stop as stopSession, stoppedAs } from "./stop.js";
+import { noteShown, Switcher, switchSession } from "./switcher.js";
 import { Footer, UsageCard } from "./usage-view.js";
 import { inspect, listWorktrees, worktreeOf } from "./worktrees.js";
 
@@ -242,6 +243,7 @@ async function command(name) {
   if (name === "default") return newDefaultSession();
   if (name === "new") return newSession(await listedUnder(spaces().find(s => s.active)) ?? NO_DEFAULT);
   if (name === "later") return doWaiting();
+  if (name === "switch" || name === "switch-back") return switchSession(name === "switch" ? 1 : -1);
   if (name === "palette") return closePalette() || openOverlay({ mod: "nested-sessions", kind: "dialog", width: 680, height: 478, props: { part: "palette" } });
   if (name === "add") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 220, props: { part: "menu", machines: true } });
   if (name === "find") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 680, height: 478, props: { part: "find" } });
@@ -279,6 +281,7 @@ export default class NestedSessions extends View {
     }
     if (this.part === "top" && !checking()) {
       new Asks(cx, askActions);
+      cx.timer.every(500, noteShown);
       cx.spawn(async () => {
         for (;;) {
           const name = await nextCommand();
@@ -295,6 +298,7 @@ export default class NestedSessions extends View {
     if (this.part === "foot") this.page = new Footer(cx);
     if (this.part === "add") this.page = new AddSpaceDialog(cx);
     if (this.part === "palette") this.page = new PaletteDialog(cx);
+    if (this.part === "switcher") this.page = new Switcher(cx);
     if (this.part === "find") this.page = new FindDialog(cx);
     if (this.part === "usage-card") this.page = new UsageCard();
     if (this.part !== "list") return;
