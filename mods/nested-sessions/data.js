@@ -135,8 +135,11 @@ export function openSpace(folder, machine) {
 // As in the shipped tabs: a session the person didn't name follows its agent's title.
 const clean = s => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").trim();
 
+/** Whether a pane shows the browser that herdr-web-browser draws. */
+export const isBrowser = pane => pane.program?.key === "herdr-web-browser";
+
 export function leadOf(tab, all) {
-  const mine = all.filter(p => p.tab === tab.id);
+  const mine = all.filter(p => p.tab === tab.id && !isBrowser(p));
   return mine.find(p => p.program?.agent) ?? mine[0];
 }
 

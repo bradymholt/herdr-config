@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, appHome, checking, closeOverlay, exec, keys, knownAgents, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
-import { adoptDefault, checkout, cwdOf, defaultsOf, doWaiting, folderOf, isDefault, isPage, later, leadOf, newDefaultSession, newSpace, NO_DEFAULT, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, tilde } from "./data.js";
+import { agents, checking, closeOverlay, exec, home, keys, knownAgents, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
+import { adoptDefault, checkout, cwdOf, defaultsOf, doWaiting, folderOf, isBrowser, isDefault, isPage, later, leadOf, newDefaultSession, newSpace, NO_DEFAULT, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, tilde } from "./data.js";
 import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
 import { closePalette, PaletteDialog } from "./palette.js";
 import { ago, badge, formatShortcut, icon, mark, programIcon, WORDS } from "./parts.js";
@@ -161,15 +161,18 @@ async function workFolder(tab, space) {
 function sideTerminal(tab) {
   const mine = panes().filter(p => p.tab === tab.id && p.terminal);
   const lead = leadOf(tab, mine);
-  const side = mine.find(p => p !== lead && !p.program?.agent);
+  const side = mine.find(p => p !== lead && !p.program?.agent && !isBrowser(p));
   return { lead, side, shown: Boolean(side) && (!tab.zoomed || side.zoomed) };
 }
 
 /** Opens a terminal beside the session. Hiding it zooms the session, so what runs in it carries on. */
-/** Brings the shared browser to the front, at this session's tab. */
-async function showBrowser(tab, space) {
+/** Shows the session's page in a pane beside it, or closes that pane. */
+async function toggleBrowser(tab, space) {
   if (space.machine) return notify({ title: "The browser only works with sessions on this computer", level: "info" });
-  const r = await exec("python3", [`${appHome()}/mods/nested-sessions/browser.py`, "button", tab.id], { timeout: 30_000 }).catch(e => ({ code: 1, stderr: String(e) }));
+  const mine = panes().filter(p => p.tab === tab.id), view = mine.find(isBrowser);
+  if (view) return run("pane.close", { pane: view.pane });
+  const command = `${home()}/.local/bin/herdr-web-browser`;
+  const r = await exec(command, ["--owner", leadOf(tab, mine).terminal, "show"], { timeout: 30_000 }).catch(e => ({ code: 1, stderr: String(e) }));
   if (r.code !== 0) notify({ title: "Couldn't open the browser", body: r.stderr.trim().split("\n").pop(), level: "error" });
 }
 
@@ -249,7 +252,7 @@ async function command(name) {
   const tab = space?.tabs.find(tab => tab.active);
   if (!tab || isPage(tab)) return;
   if (name === "terminal") return toggleTerminal(tab, space);
-  if (name === "browser") return showBrowser(tab, space);
+  if (name === "browser") return toggleBrowser(tab, space);
   if (name === "settle") return settle(tab.id);
   if (name === "close") return close(tab.id);
   if (name === "snooze") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 220, props: { part: "menu", snooze: [tab.id] } });
@@ -259,7 +262,7 @@ const snoozeMenu = ids => popup({ part: "menu", snooze: ids }, 145);
 
 const button = (t, id, name, label, action) => h_flex().id(id).size(22).flex_none().items_center().justify_center().rounded(5)
   .text_color(t.dim).hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer().tooltip(label)
-  .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); action(); }).child(icon(name, 14));
+  .on_mouse_down("left", stop).on_click((e, cx) => { cx.stop_propagation(); action(e); }).child(icon(name, 14));
 
 export default class NestedSessions extends View {
   init(_props, cx) {
@@ -543,7 +546,7 @@ export default class NestedSessions extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(space.id, cx); }).child(icon(open ? "chevron-down" : "chevron-right", 12).opacity(!open || hovered ? 1 : 0)))
       .child(div().flex_1())
       .when(!open && Boolean(status), el => el.child(mark(status, t)))
-      .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree ? " in its own worktree" : ""}`), () => empty ? newDefaultSession() : newSession(space))));
+      .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree ? " in its own worktree" : ""}`), e => empty ? newDefaultSession() : e.modifiers.shift ? popup({ part: "menu", space: space.id }, 360) : newSession(space))));
   }
 
   /** `list` tells apart rows for the same session: it can be under Needs you and its space at once. */
@@ -680,7 +683,7 @@ export default class NestedSessions extends View {
           .child(svg(`mods/nested-sessions/${isPrivate(tab) ? "eye-off" : "eye"}.svg`).size(14)))))
       .child(panelButton("files", "Files", "mods/files/file.svg"))
       .child(panelButton("changes", "Changes", "mods/changes/changes.svg"))
-      .when(Boolean(session) && !space.machine, el => el.child(toggle("browser", "Browser", "mods/nested-sessions/globe.svg", false, () => { showBrowser(tab, space); })));
+      .when(Boolean(session) && !space.machine, el => el.child(toggle("browser", "Browser", "mods/nested-sessions/globe.svg", panes().some(p => p.tab === tab.id && isBrowser(p)), () => { toggleBrowser(tab, space); })));
   }
 
   items() {
