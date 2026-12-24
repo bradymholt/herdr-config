@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, Input, InputState, v_flex } from "gpui-base";
 import { appHome, closeOverlay, exec, hc, home, notify, panes, props, readTextFile, run, spaces } from "herdr";
-import { folderOf, isDefault, tilde } from "./data.js";
+import { folderOf, isDefault, later, tilde } from "./data.js";
 import { icon } from "./parts.js";
 import { stoppedTabOf } from "./stop.js";
 
@@ -75,7 +75,7 @@ export class FindDialog {
   go(result) {
     if (!result) return;
     closeOverlay(props().overlay);
-    open(result).catch(e => notify({ title: "Couldn't open that conversation", body: String(e.message ?? e), level: "error" }));
+    later(() => open(result));
   }
 
   move(by) {

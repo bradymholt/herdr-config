@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, checking, closeOverlay, keys, knownAgents, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
-import { adoptDefault, checkout, cwdOf, defaultsOf, folderOf, isDefault, isPage, leadOf, newDefaultSession, newSpace, NO_DEFAULT, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, tilde } from "./data.js";
+import { adoptDefault, checkout, cwdOf, defaultsOf, doWaiting, folderOf, isDefault, isPage, later, leadOf, newDefaultSession, newSpace, NO_DEFAULT, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, tilde } from "./data.js";
 import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
 import { closePalette, PaletteDialog } from "./palette.js";
 import { formatShortcut, icon, mark, programIcon, WORDS } from "./parts.js";
@@ -234,6 +234,7 @@ async function command(name) {
   if (name === "files" || name === "changes") return togglePanel(name);
   if (name === "default") return newDefaultSession();
   if (name === "new") return newSession(await listedUnder(spaces().find(s => s.active)) ?? NO_DEFAULT);
+  if (name === "later") return doWaiting();
   if (name === "palette") return closePalette() || openOverlay({ mod: "nested-sessions", kind: "dialog", width: 680, height: 478, props: { part: "palette" } });
   if (name === "add") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 220, props: { part: "menu", machines: true } });
   if (name === "find") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 680, height: 478, props: { part: "find" } });
@@ -665,20 +666,24 @@ export default class NestedSessions extends View {
     ];
   }
 
+  choose(item) {
+    closeOverlay(props().overlay);
+    if (item) later(item[2]);
+  }
+
   menu(t) {
     const items = this.items();
-    const choose = item => { closeOverlay(props().overlay); item?.[2](); };
     return v_flex().id("nested-menu").track_focus(this.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .on_key_down((e, cx) => {
         if (e.key === "escape") closeOverlay(props().overlay);
-        else if (e.key === "enter") choose(items[this.at]);
+        else if (e.key === "enter") this.choose(items[this.at]);
         else if (e.key === "down" || e.key === "up") this.at = (this.at + (e.key === "down" ? 1 : items.length - 1)) % items.length;
         else return;
         cx.stop_propagation();
         cx.notify();
       })
       .children(items.map((item, i) => h_flex().id(`item-${i}`).h(31).px(8).gap(9).flex_none().rounded(7).items_center().text_color(t.foreground)
-        .when(i === this.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer().on_click(() => choose(item))
+        .when(i === this.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer().on_click(() => this.choose(item))
         .child(item[1] ? icon(item[1], 14).text_color(t.muted) : div().size(14).flex_none()).child(div().flex_1().min_w(0).truncate().child(item[0]))));
   }
 

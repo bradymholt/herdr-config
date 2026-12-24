@@ -1,6 +1,20 @@
 import { stoppedAs } from "./stop.js";
 import { appHome, exec, home, notify, panes, pickFolder, readTextFile, run, setShared, shared, spaces, terminals } from "herdr";
 
+const waiting = globalThis[Symbol.for("nested-sessions.later")] ??= [];
+
+/** Does something once a menu or window has closed. Closing one cancels what it has started, so the top bar does it instead. */
+export function later(action) {
+  waiting.push(action);
+  run("nested-sessions.later");
+}
+
+/** Does what `later` was given. */
+export function doWaiting() {
+  for (const action of waiting.splice(0))
+    Promise.resolve().then(action).catch(e => notify({ title: "That didn't work", body: String(e.message ?? e), level: "error" }));
+}
+
 const FOLDERS = "nested-sessions.folders";
 
 const DEFAULT = "nested-sessions.default";
