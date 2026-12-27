@@ -172,3 +172,18 @@ export function openPage(space) {
   if (page) run("tab.select", { id: page.id });
   else addPage(space);
 }
+
+const ONLY_COMMANDS = /^(\d+) (?:shell|monitor)s?(?:, \d+ (?:shell|monitor)s?)* still running$/;
+
+/** The commands Claude left running in a session after its turn ended, or null while anything there is really working. */
+export function backgroundOf(tab, all) {
+  if (tab.status !== "working") return null;
+  const busy = all.filter(p => p.tab === tab.id && p.status === "working");
+  const found = terminals().filter(x => busy.some(p => p.terminal === x.address));
+  if (!found.length || found.length < busy.length || !found.every(x => ONLY_COMMANDS.test(x.report?.msg))) return null;
+  // Claude keeps the message from when the first one started, so its number can be too low.
+  const titles = found.flatMap(x => Object.values(x.records ?? {}).filter(r => r.state === "working").map(r => r.title));
+  return { count: titles.length || found.reduce((sum, x) => sum + Number(ONLY_COMMANDS.exec(x.report.msg)[1]), 0), titles };
+}
+
+export const statusOf = (tab, all) => backgroundOf(tab, all) ? "background" : tab.status;

@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, appHome, checking, closeOverlay, exec, keys, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
-import { addPage, checkout, cwdOf, defaultsOf, doWaiting, folderOf, installedAgents, isPage, isPinned, later, leadOf, newPinnedSession, newSpace, newSession, openPage, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, setPinned, tilde } from "./data.js";
+import { addPage, checkout, backgroundOf, cwdOf, defaultsOf, doWaiting, folderOf, installedAgents, isPage, isPinned, later, leadOf, newPinnedSession, newSpace, newSession, openPage, pickSpaceFolder, spaceName, sessionName, statusOf, setDefaults, setFolder, setPinned, tilde } from "./data.js";
 import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
 import { closeTab } from "./closing.js";
 import { closePalette, PaletteDialog } from "./palette.js";
@@ -513,8 +513,8 @@ export default class NestedSessions extends View {
   }
 
   machineHeader(t, { name, layout }, groups) {
-    const folded = this.folded.has(machineKey(name)), hovered = this.hovered === machineKey(name);
-    const status = folded && URGENCY.find(s => s !== "idle" && groups.some(({ sessions }) => sessions.some(({ tab }) => !tab.settled && !snoozedUntil(tab) && tab.status === s)));
+    const all = panes(), folded = this.folded.has(machineKey(name)), hovered = this.hovered === machineKey(name);
+    const status = folded && URGENCY.find(s => s !== "idle" && groups.some(({ sessions }) => sessions.some(({ tab }) => !tab.settled && !snoozedUntil(tab) && statusOf(tab, all) === s)));
     return h_flex().id(`machine-${name}`).h(30).mt(4).pl(8).pr(4).gap(6).flex_none().items_center().rounded(7).text_size(11.5).font_medium().text_color(t.dim)
       .when(folded && groups.some(({ space }) => space.active), el => el.bg(t.selected))
       .hover(s => s.bg(t.hover)).cursor_pointer().tooltip(folded ? `Show ${name}` : `Hide ${name}. Its sessions keep running`)
@@ -558,7 +558,7 @@ export default class NestedSessions extends View {
     const hovered = this.hovered === `space-${space.id}`;
     const on = space.active && space.tabs.some(tab => tab.active && isPage(tab));
     const active = sessions.filter(({ tab }) => !tab.settled && !snoozedUntil(tab)), count = active.length;
-    const status = URGENCY.find(s => s !== "idle" && active.some(({ tab }) => tab.status === s));
+    const all = panes(), status = URGENCY.find(s => s !== "idle" && active.some(({ tab }) => statusOf(tab, all) === s));
     return h_flex().id(`space-${space.id}`).h(30).pl(8).pr(4).gap(8).flex_none().items_center().rounded(7)
       .when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover))).cursor_pointer().tooltip(tilde(folderOf(space)) ?? "No folder chosen yet")
       .on_mouse_down("left", () => { this.dragging = space.id; })
@@ -585,7 +585,8 @@ export default class NestedSessions extends View {
     const on = tab.active && space.active;
     const hovered = this.hovered === row;
     const picked = !tab.settled && this.picked.has(tab.id);
-    const status = askIn(tab) ? "blocked" : tab.status;
+    const status = askIn(tab) ? "blocked" : statusOf(tab, all);
+    const background = status === "background" ? backgroundOf(tab, all) : null;
     const loud = status === "blocked" || status === "done";
     const until = snoozedUntil(tab);
     const open = !tab.settled && !until;
@@ -614,12 +615,14 @@ export default class NestedSessions extends View {
           .child(button(t, `snooze-${row}`, "clock", shortcutTip("snooze", "Snooze"), () => snoozeMenu([tab.id])))
           .child(button(t, `settle-${row}`, "archive", shortcutTip("settle", "Settle"), () => settle(tab.id)))))
         .when(!acting && Boolean(program.agent && this.used[tab.id]), el => el.child(small(ago(this.used[tab.id]))));
-      if (!place && !edits && !WORDS[status]) return base(v_flex()).h(28).mb(1).justify_center().child(top.pr(4).child(symbol));
+      if (!place && !edits && !background && !WORDS[status]) return base(v_flex()).h(28).mb(1).justify_center().child(top.pr(4).child(symbol));
       return base(v_flex()).h(48).mb(1).justify_center().child(top)
         .child(h_flex().h(20).pr(4).gap(6).items_center()
           .when(Boolean(WORDS[status]), el => el.child(mark(status, t)))
           .when(Boolean(word), el => el.child(div().flex_none().text_size(11.5).text_color(t[status]).child(word)))
-          .when(Boolean(place), el => el.child(div().id(`branch-${row}`).when(place.length > (width - (word ? 133 : 63)) / 6.5, el => el.tooltip(place)).min_w(0).truncate().text_size(12).text_color(t.muted).child(place)))
+          .when(Boolean(background), el => el.child(h_flex().id(`background-${row}`).flex_none().gap(5).items_center().text_size(11.5).text_color(t.dim)
+            .tooltip(background?.titles.join("\n") || "Commands still running").child(icon("terminal", 12)).child(`${background?.count} in background`)))
+          .when(Boolean(place), el => el.child(div().id(`branch-${row}`).when(place.length > (width - (background ? 178 : word ? 133 : 63)) / 6.5, el => el.tooltip(place)).min_w(0).truncate().text_size(12).text_color(t.muted).child(place)))
           .when(Boolean(edits), el => el.child(h_flex().id(`edits-${row}`).flex_none().gap(5).text_size(11.5).tooltip("Uncommitted changes")
             .when(edits?.added > 0, el => el.child(div().text_color(t.ansi2).child(`+${edits.added}`)))
             .when(edits?.removed > 0, el => el.child(div().text_color(t.ansi1).child(`-${edits.removed}`)))
