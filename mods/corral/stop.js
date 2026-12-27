@@ -1,4 +1,4 @@
-import { exec, hc, panes, setShared, shared, spaces } from "herdr";
+import { exec, hc, machines, panes, setShared, shared, spaces } from "herdr";
 import { conversationOf, resumeArgv } from "./conversations.js";
 
 // What each settled session was running: { [tab id]: { name, program, cwd, resume: [{ terminal, command }] } }.
@@ -16,6 +16,12 @@ const find = id => {
     if (tab) return { tab, space };
   }
   return null;
+};
+
+/** Whether the spaces of a tab's machine are known, so that a tab missing from them is closed. Another machine's ids start with its name. */
+export const machineReady = id => {
+  const name = id.includes("/") ? id.slice(0, id.lastIndexOf("/")) : null;
+  return machines().find(m => m.name === name)?.layout === "ready";
 };
 
 const quote = s => /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`;
@@ -59,23 +65,27 @@ export async function stop(id, name) {
   await exec("kill", ["-TERM", ...running.map(r => String(r.pid))], { on: space.machine });
 }
 
-const resuming = new Set();
+const RETRY_AFTER = 5000;
+const resuming = new Set(), retryAt = new Map();
 
 /** Resumes stopped sessions that are open again, however they were opened. */
 export async function resumeOpened() {
   for (const [id, { resume }] of Object.entries(shared(STOPPED) ?? {})) {
     const found = find(id);
-    if (resuming.has(id) || (found ? found.tab.settled : !spaces().length)) continue;
+    if (resuming.has(id) || Date.now() < (retryAt.get(id) ?? 0) || (found ? found.tab.settled : !machineReady(id))) continue;
     const mine = panes().filter(p => resume.some(r => r.terminal === p.terminal));
     // Still on its way out.
     if (found && mine.some(p => !p.program.shell)) continue;
     resuming.add(id);
-    try {
-      if (found) for (const { terminal, command } of resume) await hc(["send", terminal, command]);
-    } finally {
-      const { [id]: _done, ...rest } = shared(STOPPED);
-      setShared(STOPPED, rest);
-      resuming.delete(id);
+    const failed = [];
+    if (found) for (const one of resume) {
+      const sent = await hc(["send", one.terminal, one.command]).catch(() => null);
+      if (sent?.code !== 0 && panes().some(p => p.terminal === one.terminal)) failed.push(one);
     }
+    const { [id]: stopped, ...rest } = shared(STOPPED);
+    setShared(STOPPED, failed.length ? { ...rest, [id]: { ...stopped, resume: failed } } : rest);
+    if (failed.length) retryAt.set(id, Date.now() + RETRY_AFTER);
+    else retryAt.delete(id);
+    resuming.delete(id);
   }
 }

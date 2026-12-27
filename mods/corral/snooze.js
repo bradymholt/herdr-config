@@ -1,6 +1,7 @@
 import { notify, panes, setShared, shared, spaces } from "herdr";
 import { leadOf, sessionName } from "./data.js";
 import { waitOver } from "./prs.js";
+import { machineReady } from "./stop.js";
 
 // { [tab id]: { until, since } }, and for one that waits for a pull request { for: "checks" | "review" } with a time that never comes.
 const SNOOZED = "corral.snoozed";
@@ -30,6 +31,7 @@ export function checkSnoozed() {
   for (const [id, entry] of snoozed) {
     const { until, since } = entry;
     const { tab, space } = tabs.get(id) ?? {};
+    if (!tab && !machineReady(id)) continue;
     // A session that was on screen when snoozed takes a moment to leave it.
     const opened = tab?.active && space.active && now - since > 1500;
     const reason = entry.for ? waitOver(entry, id) : until > now ? null : "Its snooze is over.";
