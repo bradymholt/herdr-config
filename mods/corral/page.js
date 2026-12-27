@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, exec, openOverlay, panes, props, run, setShared, shared, spaces } from "herdr";
 import { closeTab } from "./closing.js";
-import { commandOf, cwdOf, defaultsOf, folderOf, installedAgents, isPage, leadOf, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, tilde } from "./data.js";
+import { commandOf, cwdOf, defaultsOf, folderOf, installedAgents, isPage, later, leadOf, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, tilde } from "./data.js";
 import { snoozedUntil } from "./snooze.js";
 import { stoppedAs } from "./stop.js";
 import { icon, mark, programIcon, WORDS } from "./parts.js";
@@ -306,7 +306,7 @@ export class CloseDialog {
     const { tab, tree, main, machine, overlay } = props();
     if (!remove) {
       closeOverlay(overlay);
-      closeTab(tab, { confirmed: true });
+      later(() => closeTab(tab, { confirmed: true }));
       return;
     }
     this.busy = true;
