@@ -177,9 +177,13 @@
     16
   ],
   "background": "chrome",
+  "colors": {
+    "background": "#1a1b26",
+    "chrome": "#13141c"
+  },
   "terminal_padding": [
-    6,
-    18
+    16,
+    28
   ],
   "children": [
     {
