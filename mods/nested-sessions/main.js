@@ -52,6 +52,16 @@ function settle(...ids) {
   if (next) run("tab.select", { id: next.id });
 }
 
+/** The agent sessions in these spaces that settling wouldn't interrupt: idle, with nothing else running in them. */
+function idleIn(ids) {
+  const all = panes();
+  return spaces().filter(s => ids.includes(s.id)).flatMap(s => s.tabs).filter(tab => {
+    const lead = leadOf(tab, all);
+    return !tab.settled && !snoozedUntil(tab) && !askIn(tab) && lead?.program?.agent && ["idle", "done"].includes(tab.status) && !backgroundOf(tab, all)
+      && all.every(p => p.tab !== tab.id || p === lead || !p.terminal || p.program?.shell);
+  }).map(tab => tab.id);
+}
+
 /** What to show once the sessions in `going` are out of the way. */
 function nextOpen(home, going) {
   const open = tab => !going.has(tab.id) && !tab.settled && !snoozedUntil(tab) && !isPage(tab);
@@ -545,7 +555,7 @@ export default class NestedSessions extends View {
         .when(below, line => line.bottom(3)).when(!below, line => line.top(-4))));
   }
 
-  header(t, { space, sessions }, open) {
+  header(t, { space, sessions, spaces: under }, open) {
     const hovered = this.hovered === `space-${space.id}`;
     const on = space.active && space.tabs.some(tab => tab.active && isPage(tab));
     const active = sessions.filter(({ tab }) => !tab.settled && !snoozedUntil(tab)), count = active.length;
@@ -554,7 +564,7 @@ export default class NestedSessions extends View {
       .when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover))).cursor_pointer().tooltip(tilde(folderOf(space)) ?? "No folder chosen yet")
       .on_mouse_down("left", () => { this.dragging = space.id; })
       .on_hover(this.hover(`space-${space.id}`)).on_click(() => openPage(space))
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); popup({ part: "menu", space: space.id }, 360); })
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); popup({ part: "menu", space: space.id, under }, 360); })
       .child(badge(space, spaceName(space)))
       .child(div().flex_initial().min_w(0).truncate().text_size(14).font_bold().text_color(t.foreground).child(spaceName(space)))
       .child(h_flex().id(`fold-${space.id}`).size(20).ml(-4).flex_none().items_center().justify_center().rounded(5).text_color(t.dim)
@@ -563,7 +573,7 @@ export default class NestedSessions extends View {
       .child(div().flex_1())
       .when(!open && Boolean(status), el => el.child(mark(status, t)))
       .when(!hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().text_size(11.5).text_color(t.dim).child(count ? String(count) : "")))
-      .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree && this.checkouts[space.id]?.repo ? " in its own worktree" : ""}`), e => e.modifiers.shift ? popup({ part: "menu", space: space.id }, 360) : newSession(space))));
+      .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree && this.checkouts[space.id]?.repo ? " in its own worktree" : ""}`), e => e.modifiers.shift ? popup({ part: "menu", space: space.id, under }, 360) : newSession(space))));
   }
 
   /** `list` tells apart rows for the same session: it can be under Needs you and its space at once. */
@@ -747,11 +757,16 @@ export default class NestedSessions extends View {
       const pick = model => () => setDefaults(space, { models: model ? { ...others, [agent]: model } : others });
       return [["Default", chosen ? null : "check", pick(null)], ...models.map(m => [m.name, m.id === chosen?.id ? "check" : null, pick(m)])];
     }
+    const under = props().under ?? [space.id], idle = idleIn(under);
     return [
       ...this.agents.slice(0, 5).map(a => [`New ${a.name} session`, "plus", () => newSession(space, a)]),
       ["New terminal", "terminal", () => newSession(space, null)],
       ...(space.machine ? [] : [["Change folder", "folder", () => pickSpaceFolder(space)]]),
       ["Rename", "square-pen", () => run("space.rename", { id: space.id })],
+      ...(idle.length ? [[`Settle ${idle.length} idle session${idle.length === 1 ? "" : "s"}`, "archive", () => {
+        const still = idleIn(under);
+        settle(...idle.filter(id => still.includes(id)));
+      }]] : []),
       ["Close space", "x", () => run("space.close", { id: space.id })],
     ];
   }
