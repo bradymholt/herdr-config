@@ -30,7 +30,10 @@ async function resumeCommand(program, foreground, on) {
     command = [...(id ? resumeArgv("claude", id) : ["claude"]), ...(at > 0 ? argv.slice(at, at + 2) : [])];
   } else if (id) command = resumeArgv(program.key, id);
   else if (program.key === "codex") command = ["codex", "resume"];
-  return `cd ${quote(cwd)} && ${command.map(quote).join(" ")}`;
+  // Its worktree may be removed by then.
+  const main = cwd.split("/.claude/worktrees/")[0];
+  const go = main === cwd ? `cd ${quote(cwd)}` : `cd ${quote(cwd)} 2>/dev/null || cd ${quote(main)}`;
+  return `${go} && ${command.map(quote).join(" ")}`;
 }
 
 /** Ends what a settled session runs. Its shell stays, so the session keeps its place and can be resumed. */

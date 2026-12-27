@@ -9,9 +9,10 @@ import { ago, badge, formatShortcut, icon, mark, programIcon, spaceColor, WORDS 
 import { AddSpaceDialog } from "./add.js";
 import { askIn, Asks, isPrivate, setPrivate, shellFor } from "./ask.js";
 import { FindDialog } from "./find.js";
-import { checkSnoozed, setSnoozed, snoozedUntil, snoozeTimes, timeLabel, wake } from "./snooze.js";
+import { awaitsPr, checkSnoozed, setSnoozed, snoozedUntil, snoozeLabel, snoozeTimes, wake } from "./snooze.js";
 import { resumeOpened, stop as stopSession, stoppedAs } from "./stop.js";
 import { openPorts, PortsCard } from "./ports.js";
+import { hasOwnTree, isFinished, lookUpPrs, prBadge, PrsCard, prWaits } from "./prs.js";
 import { noteShown, Switcher, switchSession } from "./switcher.js";
 import { Footer, UsageCard } from "./usage-view.js";
 import { inspect, listWorktrees, uncommitted, worktreeOf } from "./worktrees.js";
@@ -111,6 +112,20 @@ async function treeOf(tab, space) {
 async function sharesTree(tree, id, machine) {
   const others = await describe(everySession(machine).filter(({ tab }) => tab.id !== id));
   return others.some(session => worktreeOf(session, [null, tree]));
+}
+
+/** Settles a session whose work is merged, and removes its worktree unless that holds something unsaved or in use. */
+async function finish(id) {
+  const space = spaces().find(s => s.tabs.some(tab => tab.id === id)), tab = space?.tabs.find(tab => tab.id === id);
+  if (!tab) return;
+  const name = sessionName(tab, leadOf(tab, panes()));
+  // Which worktree is its own shows only while it runs.
+  const own = await treeOf(tab, space);
+  settle(id);
+  if (!own) return;
+  const error = own.unsaved ? "It has unsaved work" : await sharesTree(own.tree, id, space.machine) ? "Another session uses it"
+    : await removeOnceFree(own.tree.path, own.main, space.machine);
+  if (error) notify({ title: `Settled ${name}, but kept its worktree`, body: error });
 }
 
 /** Closes settled sessions, except those with unsaved work, and removes the worktrees of those in `removing`. Returns how many it kept. */
@@ -246,6 +261,7 @@ async function command(name) {
     return space ? newSession(space) : newSpace();
   }
   if (name === "later") return doWaiting();
+  if (name.startsWith("finish-")) return finish(name.slice("finish-".length));
   if (name === "switch" || name === "switch-back") return switchSession(name === "switch" ? 1 : -1);
   if (name === "palette") return closePalette() || openOverlay({ mod: "corral", kind: "dialog", width: 680, height: 478, props: { part: "palette" } });
   if (name === "add") return openOverlay({ mod: "corral", kind: "dialog", width: 220, props: { part: "menu", machines: true } });
@@ -261,7 +277,12 @@ async function command(name) {
   if (name === "snooze") return openOverlay({ mod: "corral", kind: "dialog", width: 220, props: { part: "menu", snooze: [tab.id] } });
 }
 
-const snoozeMenu = ids => popup({ part: "menu", snooze: ids }, 145);
+const waitsFor = ids => {
+  const tab = ids.length === 1 && spaces().flatMap(s => s.tabs).find(tab => tab.id === ids[0]);
+  return tab ? prWaits(tab) : [];
+};
+
+const snoozeMenu = ids => popup({ part: "menu", snooze: ids }, 145 + 31 * waitsFor(ids).length);
 
 const button = (t, id, name, label, action) => h_flex().id(id).size(22).flex_none().items_center().justify_center().rounded(5)
   .text_color(t.dim).hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer().tooltip(label)
@@ -309,6 +330,7 @@ export default class Corral extends View {
     if (this.part === "add") this.page = new AddSpaceDialog(cx);
     if (this.part === "palette") this.page = new PaletteDialog(cx);
     if (this.part === "ports") this.page = new PortsCard(cx);
+    if (this.part === "prs") this.page = new PrsCard(cx);
     if (this.part === "switcher") this.page = new Switcher(cx);
     if (this.part === "find") this.page = new FindDialog(cx);
     if (this.part === "usage-card") this.page = new UsageCard();
@@ -328,6 +350,9 @@ export default class Corral extends View {
     this.lookUpBranches(cx);
     cx.timer.every(5000, cx => { if (window()?.visible) this.lookUpBranches(cx); });
     cx.timer.every(300, () => { resumeOpened(); checkSnoozed(); });
+    const lookUpPulls = () => { if (window()?.visible || awaitsPr()) lookUpPrs().catch(e => console.log(`corral: pull requests: ${e}`)); };
+    lookUpPulls();
+    cx.timer.every(60_000, lookUpPulls);
     cx.timer.every(60_000, cx => {
       this.settleQuiet();
       const old = this.groups().flatMap(({ space, sessions }) => {
@@ -597,7 +622,7 @@ export default class Corral extends View {
       .when(on, el => el.bg(t.selected)).when(!on && picked, el => el.bg(t.hover)).when(!on, el => el.hover(s => s.bg(t.hover)))
       .on_hover(this.hover(row))
       .on_click((e, cx) => this.click(tab, e, cx))
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); popup({ part: "menu", tab: tab.id, picking: this.picking }, 145); });
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); popup({ part: "menu", tab: tab.id, picking: this.picking }, 145 + (open && isFinished(tab) && hasOwnTree(tab) ? 31 : 0)); });
     const program = stoppedAs(tab)?.program ?? lead?.program ?? {};
     const symbol = picked ? icon("check", 14).text_color(t.accent) : div().flex_none().opacity(vivid ? 1 : open ? 0.8 : 0.4).child(programIcon(program, t));
     const title = div().id(`name-${row}`).when(name.length > room, el => el.tooltip(name)).min_w(0).truncate()
@@ -614,26 +639,28 @@ export default class Corral extends View {
           .child(button(t, `snooze-${row}`, "clock", shortcutTip("snooze", "Snooze"), () => snoozeMenu([tab.id])))
           .child(button(t, `settle-${row}`, "archive", shortcutTip("settle", "Settle"), () => settle(tab.id)))))
         .when(!acting && Boolean(program.agent && this.used[tab.id]), el => el.child(small(ago(this.used[tab.id]))));
-      if (!place && !edits && !background && !WORDS[status]) return base(v_flex()).h(28).mb(1).justify_center().child(top.pr(4).child(symbol));
+      const pulls = prBadge(t, tab, row);
+      if (!place && !edits && !background && !pulls && !WORDS[status]) return base(v_flex()).h(28).mb(1).justify_center().child(top.pr(4).child(symbol));
       return base(v_flex()).h(48).mb(1).justify_center().child(top)
         .child(h_flex().h(20).pr(4).gap(6).items_center()
           .when(Boolean(WORDS[status]), el => el.child(mark(status, t)))
           .when(Boolean(word), el => el.child(div().flex_none().text_size(11.5).text_color(t[status]).child(word)))
           .when(Boolean(background), el => el.child(h_flex().id(`background-${row}`).flex_none().gap(5).items_center().text_size(11.5).text_color(t.dim)
             .tooltip(background?.titles.join("\n") || "Commands still running").child(icon("terminal", 12)).child(`${background?.count} in background`)))
-          .when(Boolean(place), el => el.child(div().id(`branch-${row}`).when(place.length > (width - (63 + (word ? 70 : 0) + (background ? 115 : 0))) / 6.5, el => el.tooltip(place)).min_w(0).truncate().text_size(12).text_color(t.muted).child(place)))
+          .when(Boolean(place), el => el.child(div().id(`branch-${row}`).when(place.length > (width - (63 + (word ? 70 : 0) + (background ? 115 : 0) + (pulls ? 62 : 0))) / 6.5, el => el.tooltip(place)).min_w(0).truncate().text_size(12).text_color(t.muted).child(place)))
           .when(Boolean(edits), el => el.child(h_flex().id(`edits-${row}`).flex_none().gap(5).text_size(11.5).tooltip("Uncommitted changes")
             .when(edits?.added > 0, el => el.child(div().text_color(t.ansi2).child(`+${edits.added}`)))
             .when(edits?.removed > 0, el => el.child(div().text_color(t.ansi1).child(`-${edits.removed}`)))
             .when(edits?.fresh > 0, el => el.child(div().text_color(t.muted).child(`${edits.fresh} new file${edits.fresh === 1 ? "" : "s"}`)))))
           .child(div().flex_1())
+          .when(Boolean(pulls), el => el.child(pulls))
           .child(symbol));
     }
     return base(h_flex()).h(30).gap(8).items_center().child(symbol).child(title.flex_1())
       .when(Boolean(worktree), el => el.child(icon("branch", 12).id(`worktree-${row}`).text_color(t.dim).tooltip(`Worktree: ${worktree}`)))
       .when(Boolean(group), el => el.child(div().max_w(90).truncate().text_size(11).text_color(t.dim).child(group)))
       .when(hovered && Boolean(until), el => el.child(button(t, `wake-${row}`, "x", "End snooze", () => wake([tab.id]))))
-      .when(!hovered && Boolean(until), el => el.child(small(timeLabel(until))))
+      .when(!hovered && Boolean(until), el => el.child(small(snoozeLabel(tab))))
       .when(hovered && tab.settled, el => el.child(button(t, `close-${row}`, "x", "Close", () => close(tab.id))))
       .when(!hovered && Boolean(WORDS[status]), el => el.child(h_flex().flex_none().pr(4).items_center().child(mark(status, t))));
   }
@@ -736,14 +763,15 @@ export default class Corral extends View {
       ...otherMachines().map(({ name }) => [`Space on ${name}`, "server", () => addSpace(name)]),
       ["Add a machine", "plus", () => run("mod.open", { name: "machine-add" })],
     ];
-    if (ids) return snoozeTimes().map(([label, until]) => [label, "clock", () => snooze(ids, until)]);
+    if (ids) return [...waitsFor(ids), ...snoozeTimes()].map(([label, until]) => [label, "clock", () => snooze(ids, until)]);
     if (id) {
       const tab = spaces().flatMap(s => s.tabs).find(tab => tab.id === id);
       return tab ? [
         ["Rename", "square-pen", () => run("tab.rename", { id })],
         ...(tab.settled ? [["Bring back", "archive", () => run("tab.unsettle", { id })]] : props().picking ? [] : [
           snoozedUntil(tab) ? ["End snooze", "clock", () => wake([id])] : ["Snooze", "clock", () => snoozeMenu([id])],
-          ["Settle", "archive", () => settle(id)]]),
+          ["Settle", "archive", () => settle(id)],
+          ...(isFinished(tab) && hasOwnTree(tab) ? [["Settle, remove worktree", "archive", () => finish(id)]] : [])]),
         ["Close", "x", () => close(id)],
       ] : [];
     }

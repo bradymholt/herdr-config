@@ -1,15 +1,21 @@
 import { notify, panes, setShared, shared, spaces } from "herdr";
 import { leadOf, sessionName } from "./data.js";
+import { waitOver } from "./prs.js";
 
-// { [tab id]: { until, since } }
+// { [tab id]: { until, since } }, and for one that waits for a pull request { for: "checks" | "review" } with a time that never comes.
 const SNOOZED = "corral.snoozed";
 const HOUR = 3_600_000;
+const NEVER = 8.64e15;
 
 export const snoozedUntil = tab => tab.settled ? null : shared(SNOOZED)?.[tab.id]?.until ?? null;
 
+/** Snoozes sessions until a time, or until what `prWaits` gave. */
 export function setSnoozed(ids, until) {
-  setShared(SNOOZED, { ...shared(SNOOZED), ...Object.fromEntries(ids.map(id => [id, { until, since: Date.now() }])) });
+  const entry = { ...(typeof until === "number" ? { until } : { ...until, until: NEVER }), since: Date.now() };
+  setShared(SNOOZED, { ...shared(SNOOZED), ...Object.fromEntries(ids.map(id => [id, entry])) });
 }
+
+export const awaitsPr = () => Object.values(shared(SNOOZED) ?? {}).some(entry => entry.for);
 
 export function wake(ids) {
   setShared(SNOOZED, Object.fromEntries(Object.entries(shared(SNOOZED) ?? {}).filter(([id]) => !ids.includes(id))));
@@ -21,14 +27,16 @@ export function checkSnoozed() {
   if (!snoozed.length) return;
   const now = Date.now(), tabs = new Map(spaces().flatMap(space => space.tabs.map(tab => [tab.id, { tab, space }])));
   const over = [];
-  for (const [id, { until, since }] of snoozed) {
+  for (const [id, entry] of snoozed) {
+    const { until, since } = entry;
     const { tab, space } = tabs.get(id) ?? {};
     // A session that was on screen when snoozed takes a moment to leave it.
     const opened = tab?.active && space.active && now - since > 1500;
-    if (tab && !tab.settled && !opened && until > now) continue;
+    const reason = entry.for ? waitOver(entry, id) : until > now ? null : "Its snooze is over.";
+    if (tab && !tab.settled && !opened && !reason) continue;
     over.push(id);
     if (tab && !tab.settled && !opened)
-      notify({ title: `${sessionName(tab, leadOf(tab, panes()))} is back`, body: "Its snooze is over.", action: { name: "tab.select", args: { id } } });
+      notify({ title: `${sessionName(tab, leadOf(tab, panes()))} is back`, body: reason, action: { name: "tab.select", args: { id } } });
   }
   if (over.length) wake(over);
 }
@@ -49,7 +57,13 @@ export function snoozeTimes() {
     ...(toMonday === 1 ? [] : [["Monday, 9 AM", morning(toMonday)]])];
 }
 
-export function timeLabel(time) {
+/** When a session's snooze ends, in short. */
+export function snoozeLabel(tab) {
+  const { until, for: awaited } = shared(SNOOZED)[tab.id];
+  return awaited ? `Until ${awaited}` : timeLabel(until);
+}
+
+function timeLabel(time) {
   const at = new Date(time), hour = at.getHours();
   const clock = `${hour % 12 || 12}:${String(at.getMinutes()).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
   return at.toDateString() === new Date().toDateString() ? clock : `${DAYS[at.getDay()]} ${clock}`;
