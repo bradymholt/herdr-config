@@ -2,6 +2,7 @@
 Reads [{id, conversation, folder, branch}] as its argument. Prints {id: [pull request, newest first]}."""
 import glob, json, mmap, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 MOST = 30
 SHARED = ("main", "master", "develop")
@@ -11,7 +12,7 @@ commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }"""
 
 
 def made(conversation):
-    """The links Claude Code notes in a conversation when it opens a pull request."""
+    """The links Claude Code noted in a conversation, with when each first was."""
     urls = {}
     for path in glob.glob(os.path.expanduser(f"~/.claude/projects/*/{conversation}.jsonl")) if conversation else []:
         with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as text:
@@ -21,11 +22,17 @@ def made(conversation):
                 try:
                     entry = json.loads(line)
                     if entry.get("type") == "pr-link" and re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+", entry["prUrl"]):
-                        urls[entry["prUrl"]] = True
+                        urls.setdefault(entry["prUrl"], entry["timestamp"])
                 except (ValueError, KeyError):
                     pass
                 at = text.find(b'"type":"pr-link"', at + 1)
-    return list(urls)[-MOST:]
+    return dict(list(urls.items())[-MOST:])
+
+
+def soon(created, noted):
+    """Claude also notes links that a command only printed, so one it opened is told by its age."""
+    age = [datetime.fromisoformat(time.replace("Z", "+00:00")) for time in (created, noted)]
+    return abs((age[1] - age[0]).total_seconds()) < 600
 
 
 def repo_of(folder):
@@ -67,9 +74,10 @@ def main():
             for pr in (data.get(f"b{branches.index((*repo, session['branch']))}") or {"pullRequests": {"nodes": []}})["pullRequests"]["nodes"]:
                 if not pr["isCrossRepository"]:
                     prs[pr["url"]] = {**shape(pr, me), "own": bool(session.get("linked"))}
-        for url in its:
-            if data.get(f"u{urls.index(url)}"):
-                prs[url] = {**shape(data[f"u{urls.index(url)}"], me), "own": True}
+        for url, noted in its.items():
+            pr = data.get(f"u{urls.index(url)}")
+            if pr and soon(pr["createdAt"], noted):
+                prs[url] = {**shape(pr, me), "own": True}
         if prs:
             found[session["id"]] = sorted(prs.values(), key=lambda pr: pr["created"], reverse=True)
     print(json.dumps(found))
