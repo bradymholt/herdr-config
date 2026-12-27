@@ -357,7 +357,7 @@ export default class NestedSessions extends View {
 
   /**
    * Settles sessions that have sat idle for as long as their space allows. One that is on screen, busy,
-   * waiting for the person or already settled counts as in use, so bringing one back starts its wait again.
+   * running something in the background, waiting for the person or already settled counts as in use, so bringing one back starts its wait again.
    */
   settleQuiet() {
     const now = Date.now(), all = panes();
@@ -365,7 +365,7 @@ export default class NestedSessions extends View {
     for (const group of this.groups()) {
       const limit = defaultsOf(group.space).settleAfter * 3_600_000;
       for (const { tab, space } of group.sessions) {
-        const quiet = tab.status === "idle" && !tab.settled && !snoozedUntil(tab) && !(tab.active && space.active);
+        const quiet = tab.status === "idle" && !tab.settled && !snoozedUntil(tab) && !(tab.active && space.active) && !backgroundOf(tab, all);
         used[tab.id] = quiet && before[tab.id] ? Math.max(before[tab.id], tab.changed_at ?? 0) : now;
         if (limit && now - used[tab.id] >= limit && leadOf(tab, all)?.program?.agent) settle(tab.id);
       }
@@ -586,7 +586,7 @@ export default class NestedSessions extends View {
     const hovered = this.hovered === row;
     const picked = !tab.settled && this.picked.has(tab.id);
     const status = askIn(tab) ? "blocked" : statusOf(tab, all);
-    const background = status === "background" ? backgroundOf(tab, all) : null;
+    const background = !tab.settled && status !== "blocked" ? backgroundOf(tab, all) : null;
     const loud = status === "blocked" || status === "done";
     const until = snoozedUntil(tab);
     const open = !tab.settled && !until;
@@ -622,7 +622,7 @@ export default class NestedSessions extends View {
           .when(Boolean(word), el => el.child(div().flex_none().text_size(11.5).text_color(t[status]).child(word)))
           .when(Boolean(background), el => el.child(h_flex().id(`background-${row}`).flex_none().gap(5).items_center().text_size(11.5).text_color(t.dim)
             .tooltip(background?.titles.join("\n") || "Commands still running").child(icon("terminal", 12)).child(`${background?.count} in background`)))
-          .when(Boolean(place), el => el.child(div().id(`branch-${row}`).when(place.length > (width - (background ? 178 : word ? 133 : 63)) / 6.5, el => el.tooltip(place)).min_w(0).truncate().text_size(12).text_color(t.muted).child(place)))
+          .when(Boolean(place), el => el.child(div().id(`branch-${row}`).when(place.length > (width - (63 + (word ? 70 : 0) + (background ? 115 : 0))) / 6.5, el => el.tooltip(place)).min_w(0).truncate().text_size(12).text_color(t.muted).child(place)))
           .when(Boolean(edits), el => el.child(h_flex().id(`edits-${row}`).flex_none().gap(5).text_size(11.5).tooltip("Uncommitted changes")
             .when(edits?.added > 0, el => el.child(div().text_color(t.ansi2).child(`+${edits.added}`)))
             .when(edits?.removed > 0, el => el.child(div().text_color(t.ansi1).child(`-${edits.removed}`)))
