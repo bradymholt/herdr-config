@@ -548,7 +548,7 @@ export default class NestedSessions extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(space.id, cx); }).child(icon(open ? "chevron-down" : "chevron-right", 12).opacity(!open || hovered ? 1 : 0)))
       .child(div().flex_1())
       .when(!open && Boolean(status), el => el.child(mark(status, t)))
-      .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree ? " in its own worktree" : ""}`), e => empty ? newDefaultSession() : e.modifiers.shift ? popup({ part: "menu", space: space.id }, 360) : newSession(space))));
+      .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree && this.checkouts[space.id]?.repo ? " in its own worktree" : ""}`), e => empty ? newDefaultSession() : e.modifiers.shift ? popup({ part: "menu", space: space.id }, 360) : newSession(space))));
   }
 
   /** `list` tells apart rows for the same session: it can be under Needs you and its space at once. */
@@ -572,7 +572,8 @@ export default class NestedSessions extends View {
       .on_hover(this.hover(row))
       .on_click((e, cx) => this.click(tab, e, cx))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); popup({ part: "menu", tab: tab.id, picking: this.picking }, 145); });
-    const program = picked ? icon("check", 14).text_color(t.accent) : div().flex_none().opacity(vivid ? 1 : open ? 0.8 : 0.4).child(programIcon(stoppedAs(tab)?.program ?? lead?.program, t));
+    const program = stoppedAs(tab)?.program ?? lead?.program ?? {};
+    const symbol = picked ? icon("check", 14).text_color(t.accent) : div().flex_none().opacity(vivid ? 1 : open ? 0.8 : 0.4).child(programIcon(program, t));
     const title = div().id(`name-${row}`).when(name.length > room, el => el.tooltip(name)).min_w(0).truncate()
       .text_color(open || on ? t.foreground : t.muted).opacity(on || picked || loud || hovered || !open ? 1 : 0.92).when(loud, el => el.font_medium()).child(name);
     const small = text => div().flex_none().pr(4).text_size(11.5).text_color(open ? t.muted : t.dim).child(text);
@@ -586,14 +587,14 @@ export default class NestedSessions extends View {
           .when(acting, el => el.child(h_flex().flex_none()
             .child(button(t, `snooze-${row}`, "clock", shortcutTip("snooze", "Snooze"), () => snoozeMenu([tab.id])))
             .child(button(t, `settle-${row}`, "archive", shortcutTip("settle", "Settle"), () => settle(tab.id)))))
-          .when(!acting && Boolean(this.used[tab.id]), el => el.child(small(ago(this.used[tab.id])))))
+          .when(!acting && Boolean(program.agent && this.used[tab.id]), el => el.child(small(ago(this.used[tab.id])))))
         .child(h_flex().h(20).pr(4).gap(6).items_center()
           .when(Boolean(WORDS[status]), el => el.child(mark(status, t)))
           .when(Boolean(word), el => el.child(div().flex_none().text_size(11.5).text_color(t[status]).child(word)))
           .child(div().id(`branch-${row}`).when(place.length > (width - (word ? 125 : 55)) / 6.5, el => el.tooltip(place)).flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(place))
-          .child(program));
+          .child(symbol));
     }
-    return base(h_flex()).h(30).gap(8).items_center().child(program).child(title.flex_1())
+    return base(h_flex()).h(30).gap(8).items_center().child(symbol).child(title.flex_1())
       .when(Boolean(worktree), el => el.child(icon("branch", 12).id(`worktree-${row}`).text_color(t.dim).tooltip(`Worktree: ${worktree}`)))
       .when(Boolean(group), el => el.child(div().max_w(90).truncate().text_size(11).text_color(t.dim).child(group)))
       .when(hovered && Boolean(until), el => el.child(button(t, `wake-${row}`, "x", "End snooze", () => wake([tab.id]))))
@@ -750,6 +751,16 @@ export default class NestedSessions extends View {
 
   render() {
     const t = theme();
+    try { return this.draw(t); }
+    catch (e) {
+      // Herdr would go on showing the last good frame without a word.
+      if (checking()) throw e;
+      console.log(`nested-sessions: ${this.part}: ${e}\n${e.stack}`);
+      return div().size_full().p(12).bg(t.background).text_size(12).text_color(t.blocked).child(`Couldn't draw this: ${e.message ?? e}`);
+    }
+  }
+
+  draw(t) {
     if (this.part === "menu") return this.menu(t);
     if (this.page) return this.page.render(t);
     return this.part === "top" ? this.top(t) : this.list(t);
