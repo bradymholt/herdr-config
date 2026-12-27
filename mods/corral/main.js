@@ -55,14 +55,18 @@ function settle(...ids) {
   if (next) run("tab.select", { id: next.id });
 }
 
+/** Whether settling a session would only end its agent: nothing else runs in it, and it hasn't asked for a command to be run. */
+function onlyAgent(tab, all) {
+  const lead = leadOf(tab, all);
+  return Boolean(lead?.program?.agent) && !askIn(tab) && !backgroundOf(tab, all)
+    && all.every(p => p.tab !== tab.id || p === lead || !p.terminal || p.program?.shell);
+}
+
 /** The agent sessions in these spaces that settling wouldn't interrupt: idle, with nothing else running in them. */
 function idleIn(ids) {
   const all = panes();
-  return spaces().filter(s => ids.includes(s.id)).flatMap(s => s.tabs).filter(tab => {
-    const lead = leadOf(tab, all);
-    return !tab.settled && !snoozedUntil(tab) && !askIn(tab) && lead?.program?.agent && ["idle", "done"].includes(tab.status) && !backgroundOf(tab, all)
-      && all.every(p => p.tab !== tab.id || p === lead || !p.terminal || p.program?.shell);
-  }).map(tab => tab.id);
+  return spaces().filter(s => ids.includes(s.id)).flatMap(s => s.tabs)
+    .filter(tab => !tab.settled && !snoozedUntil(tab) && ["idle", "done"].includes(tab.status) && onlyAgent(tab, all)).map(tab => tab.id);
 }
 
 /** What to show once the sessions in `going` are out of the way. */
@@ -393,6 +397,7 @@ export default class Corral extends View {
   /**
    * Settles sessions that have sat idle for as long as their space allows. One that is on screen, busy,
    * running something in the background, waiting for the person or already settled counts as in use, so bringing one back starts its wait again.
+   * One with something else running in it, such as a dev server, stays until that ends.
    */
   settleQuiet() {
     const now = Date.now(), all = panes();
@@ -402,7 +407,7 @@ export default class Corral extends View {
       for (const { tab, space } of group.sessions) {
         const quiet = tab.status === "idle" && !tab.settled && !snoozedUntil(tab) && !(tab.active && space.active) && !backgroundOf(tab, all);
         used[tab.id] = quiet && before[tab.id] ? Math.max(before[tab.id], tab.changed_at ?? 0) : now;
-        if (limit && now - used[tab.id] >= limit && leadOf(tab, all)?.program?.agent) settle(tab.id);
+        if (limit && now - used[tab.id] >= limit && onlyAgent(tab, all)) settle(tab.id);
       }
     }
     this.used = used;
