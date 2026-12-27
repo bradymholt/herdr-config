@@ -73,18 +73,16 @@ export class Asks {
     if (JSON.stringify(asks) !== JSON.stringify(shared(ASKS) ?? {})) setShared(ASKS, asks);
   }
 
-  /** Shows each request until it is answered, again if its notification went away. */
+  /** Shows a request while its session is on screen, until it is answered, again if its notification went away. */
   post() {
     const asks = Object.entries(shared(ASKS) ?? {});
     for (const id of asking.shown.keys()) if (!asks.some(([, ask]) => ask.id === id)) asking.shown.delete(id);
     if (!asks.length || !window()?.visible) return;
-    for (const space of spaces()) for (const tab of space.tabs) {
-      const ask = askIn(tab);
-      if (!ask || Date.now() - (asking.shown.get(ask.id) ?? 0) < 2000) continue;
-      asking.shown.set(ask.id, Date.now());
-      const session = sessionName(tab, leadOf(tab, panes()));
-      notify({ title: `Run for ${session}?`, body: ask.command, timeout: 86_400_000, action: { name: "corral.ask", args: { id: ask.id, tab: tab.id, command: ask.command, session } } });
-    }
+    const tab = spaces().find(s => s.active)?.tabs.find(tab => tab.active), ask = tab && askIn(tab);
+    if (!ask || Date.now() - (asking.shown.get(ask.id) ?? 0) < 2000) return;
+    asking.shown.set(ask.id, Date.now());
+    const session = sessionName(tab, leadOf(tab, panes()));
+    notify({ title: `Run for ${session}?`, body: ask.command, timeout: 86_400_000, action: { name: "corral.ask", args: { id: ask.id, tab: tab.id, command: ask.command, session } } });
   }
 
   async answer(cx, id, tabId, answer) {

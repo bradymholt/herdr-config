@@ -1,7 +1,7 @@
 // Herdr's notifications, plus the one that corral posts when Claude asks for a command to be run.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, props, shared, theme } from "herdr";
+import { closeOverlay, props, shared, spaces, theme } from "herdr";
 import Toast from "./toast.js";
 
 const asks = globalThis[Symbol.for("corral.asks")] ??= { shown: new Map(), answers: [] };
@@ -14,8 +14,11 @@ export default class CorralToast extends Toast {
     this.ask = args;
     asks.shown.set(args.id, Date.now());
     cx.timer.every(250, () => {
-      if (shared("corral.asks")?.[args.tab]?.id === args.id) asks.shown.set(args.id, Date.now());
-      else closeOverlay(props().overlay);
+      const onScreen = spaces().some(space => space.active && space.tabs.some(tab => tab.active && tab.id === args.tab));
+      if (onScreen && shared("corral.asks")?.[args.tab]?.id === args.id) return asks.shown.set(args.id, Date.now());
+      // So that it comes back at once with its session.
+      asks.shown.delete(args.id);
+      closeOverlay(props().overlay);
     });
   }
 

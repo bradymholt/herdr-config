@@ -1,3 +1,4 @@
+import { askIn } from "./ask.js";
 import { stoppedAs } from "./stop.js";
 import { appHome, exec, home, knownAgents, notify, panes, pickFolder, readTextFile, run, setShared, shared, spaces, terminals } from "herdr";
 
@@ -176,4 +177,4 @@ export function backgroundOf(tab, all) {
   return count ? { count, titles } : null;
 }
 
-export const statusOf = (tab, all) => tab.status === "working" && backgroundOf(tab, all) ? "idle" : tab.status;
+export const statusOf = (tab, all) => askIn(tab) ? "blocked" : tab.status === "working" && backgroundOf(tab, all) ? "idle" : tab.status;

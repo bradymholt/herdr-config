@@ -622,7 +622,7 @@ export default class Corral extends View {
     const on = tab.active && space.active;
     const hovered = this.hovered === row;
     const picked = !tab.settled && this.picked.has(tab.id);
-    const status = askIn(tab) ? "blocked" : statusOf(tab, all);
+    const status = statusOf(tab, all);
     const background = !tab.settled && status !== "blocked" ? backgroundOf(tab, all) : null;
     const loud = status === "blocked" || status === "done";
     const until = snoozedUntil(tab);
@@ -685,7 +685,7 @@ export default class Corral extends View {
     const away = space => Boolean(space.machine) && this.folded.has(machineKey(space.machine));
     const near = groups.filter(({ space }) => !away(space));
     const sessions = near.flatMap(p => p.sessions.map(s => ({ ...s, group: spaceName(p.space) })));
-    const waiting = sessions.filter(s => s.tab.status === "blocked" && !snoozedUntil(s.tab)).sort((a, b) => (a.tab.changed_at ?? 0) - (b.tab.changed_at ?? 0));
+    const waiting = sessions.filter(s => !s.tab.settled && !snoozedUntil(s.tab) && statusOf(s.tab, all) === "blocked").sort((a, b) => (a.tab.changed_at ?? 0) - (b.tab.changed_at ?? 0));
     const settled = sessions.filter(s => s.tab.settled && !isHeld(s.tab))
       .sort((a, b) => (b.tab.settled_at ?? 0) - (a.tab.settled_at ?? 0));
     const snoozed = sessions.filter(s => snoozedUntil(s.tab) && !isHeld(s.tab)).sort((a, b) => snoozedUntil(a.tab) - snoozedUntil(b.tab));
