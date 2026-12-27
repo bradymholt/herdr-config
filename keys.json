@@ -65,6 +65,7 @@
     "cmd-k": "corral.palette",
     "cmd-shift-b": "corral.browser",
     "cmd-n": "corral.new",
+    "cmd-shift-n": "corral.start",
     "cmd-w": "corral.close",
     "cmd-j": "corral.terminal",
     "cmd-e": "corral.settle",

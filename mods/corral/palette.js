@@ -11,6 +11,7 @@ const ROW = 34, LIST = 416, MOST_COMMANDS = 8, MOST_SESSIONS = 3;
 // [title, icon, command, args, other words to find it by, only with a session on screen]
 const COMMANDS = [
   ["New session", "plus", "corral.new", {}, "start claude agent"],
+  ["New session in the background…", "plus", "corral.start", {}, "start claude agent space project"],
   ["Settle this session", "archive", "corral.settle", {}, "archive stop done put away", true],
   ["Snooze this session…", "clock", "corral.snooze", {}, "later hide", true],
   ["Rename this session", "square-pen", "tab.rename", {}, "title name", true],

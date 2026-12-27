@@ -88,9 +88,9 @@ printf %s "$path"`;
 
 /**
  * Starts a session in the space's own folder, asking for the folder when it has none.
- * `agent` is the space's default unless given; null is a plain terminal.
+ * `agent` is the space's default unless given; null is a plain terminal. `task` is its first message.
  */
-export async function newSession(space, agent = defaultsOf(space).agent) {
+export async function newSession(space, agent = defaultsOf(space).agent, { task, focus = true } = {}) {
   let folder = folderOf(space) ?? (await checkout(cwdOf(space), space.machine).catch(() => null))?.top ?? cwdOf(space);
   if (!folder && !space.machine) folder = await pickFolder({ prompt: "Use for this space" });
   if (!folder && !space.machine) return;
@@ -98,12 +98,12 @@ export async function newSession(space, agent = defaultsOf(space).agent) {
   folder ??= cwdOf(space);
   let argv = agent ? commandOf(space, agent) : undefined;
   const repo = agent && defaultsOf(space).worktree && await checkout(folder, space.machine).catch(() => null);
-  if (repo && agent.key === "claude") argv = [...argv, "--worktree"];
+  if (repo && agent.key === "claude") argv = [...argv, "--worktree", ...(task ? ["--"] : [])]; // Without "--", the task would be taken as the worktree's name.
   else if (repo) {
     try { folder = await addWorktree(repo, space.machine); }
     catch (e) { return notify({ title: "Couldn't make a worktree", body: e.message, level: "error" }); }
   }
-  run("tab.new", { space: space.id, folder, ...(argv && { argv }) });
+  run("tab.new", { space: space.id, folder, focus, ...(argv && { argv }), ...(task && { task }) });
 }
 
 export async function newSpace() {

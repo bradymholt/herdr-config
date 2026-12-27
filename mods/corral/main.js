@@ -15,6 +15,7 @@ import { openPorts, PortsCard } from "./ports.js";
 import { hasOwnTree, isFinished, lookUpPrs, prBadge, PrsCard, prWaits } from "./prs.js";
 import { helperRow, helpersOf } from "./helpers.js";
 import { forkRow, forksOf, isHeld, lookUpForks, nestedIn } from "./forks.js";
+import { openStart, StartDialog } from "./start.js";
 import { noteShown, Switcher, switchSession } from "./switcher.js";
 import { Footer, UsageCard } from "./usage-view.js";
 import { inspect, listWorktrees, uncommitted, worktreeOf } from "./worktrees.js";
@@ -268,9 +269,10 @@ async function listedUnder(space) {
 
 async function command(name) {
   if (name === "files" || name === "changes") return togglePanel(name);
-  if (name === "new") {
+  if (name === "new" || name === "start") {
     const space = await listedUnder(spaces().find(s => s.active));
-    return space ? newSession(space) : newSpace();
+    if (!space) return newSpace();
+    return name === "new" ? newSession(space) : openStart(space);
   }
   if (name === "later") return doWaiting();
   if (name.startsWith("finish-")) return finish(name.slice("finish-".length));
@@ -341,6 +343,7 @@ export default class Corral extends View {
     if (this.part === "ports") this.page = new PortsCard(cx);
     if (this.part === "prs") this.page = new PrsCard(cx);
     if (this.part === "switcher") this.page = new Switcher(cx);
+    if (this.part === "start") this.page = new StartDialog(cx);
     if (this.part === "find") this.page = new FindDialog(cx);
     if (this.part === "usage-card") this.page = new UsageCard();
     if (this.part !== "list") return;
