@@ -17,19 +17,6 @@ export function doWaiting() {
 
 const FOLDERS = "nested-sessions.folders";
 
-const PINNED = "nested-sessions.pinned";
-
-export const isPinned = space => Boolean(shared(PINNED)?.includes(space.id));
-
-/** Pinned spaces come first on their machine. Each keeps its page open, since Herdr closes a space with its last tab. */
-export function setPinned(space, on) {
-  const others = (shared(PINNED) ?? []).filter(id => id !== space.id);
-  setShared(PINNED, on ? [...others, space.id] : others);
-  if (on && !space.tabs.some(isPage)) addPage(space, false);
-  const all = spaces(), start = all.findIndex(s => s.machine === space.machine);
-  run("space.move", { id: space.id, index: start + all.filter(s => s.machine === space.machine && others.includes(s.id)).length + 1 });
-}
-
 export const folderOf = space => shared(FOLDERS)?.[space.id] ?? null;
 export const setFolder = (space, folder) => setShared(FOLDERS, { ...shared(FOLDERS), [space.id]: folder });
 export const tilde = path => path === home() ? "~" : path?.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path;
@@ -118,13 +105,6 @@ export async function newSession(space, agent = defaultsOf(space).agent) {
   run("tab.new", { space: space.id, folder, ...(argv && { argv }) });
 }
 
-/** Starts a session in the first pinned space. */
-export function newPinnedSession() {
-  const space = spaces().find(isPinned);
-  if (space) return newSession(space);
-  notify({ title: "No space is pinned", body: "Right-click a space and choose Pin.", level: "info" });
-}
-
 export async function newSpace() {
   const folder = await pickFolder({ prompt: "Add space" });
   if (folder) openSpace(folder, null);
@@ -166,6 +146,13 @@ export async function pickSpaceFolder(space) {
 
 export const addPage = (space, focus = true) =>
   run("tab.new", { space: space.id, name: "Overview", mod: "nested-sessions", props: { part: "page", space: space.id }, focus });
+
+/** Opens a space's page when only one tab is left, since Herdr closes a space with its last tab. One made for a worktree may go. */
+export async function keepSpace(space) {
+  if (space.tabs.length > 1) return;
+  const at = await checkout(folderOf(space) ?? cwdOf(space), space.machine).catch(() => null);
+  if (!at?.linked) addPage(space, space.active);
+}
 
 export function openPage(space) {
   const page = space.tabs.find(tab => isPage(tab));

@@ -70,7 +70,6 @@
     "cmd-e": "nested-sessions.settle",
     "cmd-s": "nested-sessions.snooze",
     "cmd-shift-f": "nested-sessions.find",
-    "cmd-shift-n": "nested-sessions.pinned",
     "cmd-shift-e": "nested-sessions.files",
     "cmd-shift-g": "nested-sessions.changes"
   },

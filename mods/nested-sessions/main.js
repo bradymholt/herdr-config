@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, appHome, checking, closeOverlay, exec, keys, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
-import { addPage, checkout, backgroundOf, cwdOf, defaultsOf, doWaiting, folderOf, installedAgents, isPage, isPinned, later, leadOf, newPinnedSession, newSpace, newSession, openPage, pickSpaceFolder, spaceName, sessionName, statusOf, setDefaults, setFolder, setPinned, tilde } from "./data.js";
+import { checkout, backgroundOf, cwdOf, defaultsOf, doWaiting, folderOf, installedAgents, isPage, keepSpace, later, leadOf, newSpace, newSession, openPage, pickSpaceFolder, spaceName, sessionName, statusOf, setDefaults, setFolder, tilde } from "./data.js";
 import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
 import { closeTab } from "./closing.js";
 import { closePalette, PaletteDialog } from "./palette.js";
@@ -118,12 +118,7 @@ async function closeSettled(ids, removing = new Set()) {
     const remove = own && removing.has(id) && !(await sharesTree(own.tree, id, space.machine).catch(() => true));
     const now = at();
     if (!now.tab?.settled) continue;
-    // A space closes with its last tab, so its page takes over. One made for a worktree may go.
-    if (now.space.tabs.length === 1) {
-      const folder = folderOf(now.space) ?? cwdOf(now.space);
-      if (!(await checkout(folder, now.space.machine).catch(() => null))?.linked)
-        addPage(now.space, false);
-    }
+    await keepSpace(now.space);
     run("tab.close", { id, confirmed: true });
     if (remove) {
       const error = await removeOnceFree(own.tree.path, own.main, space.machine).catch(e => String(e));
@@ -236,7 +231,6 @@ async function listedUnder(space) {
 
 async function command(name) {
   if (name === "files" || name === "changes") return togglePanel(name);
-  if (name === "pinned") return newPinnedSession();
   if (name === "new") {
     const space = await listedUnder(spaces().find(s => s.active));
     return space ? newSession(space) : newSpace();
@@ -438,10 +432,7 @@ export default class NestedSessions extends View {
       add(main || space.id, space, space.tabs.filter(tab => !isPage(tab)).map(tab => ({ tab, space, worktree: main ? spaceName(space) : null })));
     }
     const groups = [...found.values()];
-    return [...new Set(groups.map(({ space }) => space.machine))].flatMap(machine => {
-      const its = groups.filter(({ space }) => space.machine === machine);
-      return [...its.filter(({ space }) => isPinned(space)), ...its.filter(({ space }) => !isPinned(space))];
-    });
+    return [...new Set(groups.map(({ space }) => space.machine))].flatMap(machine => groups.filter(({ space }) => space.machine === machine));
   }
 
   toggle(id, cx) {
@@ -526,13 +517,13 @@ export default class NestedSessions extends View {
       .when(hovered && layout === "ready", el => el.child(button(t, `machine-add-${name}`, "folder-plus", `Add a space on ${name}`, () => addSpace(name))));
   }
 
-  /** A space with its sessions, which can be dropped on another of its machine to go in its place. Pinned ones stay above the rest. */
+  /** A space with its sessions, which can be dropped on another of its machine to go in its place. */
   draggable(t, group, groups, children) {
     const { id } = group.space;
     const at = one => groups.findIndex(({ space }) => space.id === one);
     const target = this.dragging && this.over === id && this.dragging !== id;
     const below = at(this.dragging) < at(id);
-    const fits = from => from?.space.machine === group.space.machine && isPinned(from.space) === isPinned(group.space);
+    const fits = from => from?.space.machine === group.space.machine;
     return v_flex().id(`group-${id}`).relative().flex_none().when(this.over && this.dragging === id && this.over !== id, el => el.opacity(0.5))
       .on_mouse_move((e, cx) => {
         if (!this.dragging) return;
@@ -571,9 +562,7 @@ export default class NestedSessions extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(space.id, cx); }).child(icon(open ? "chevron-down" : "chevron-right", 12).opacity(!open || hovered ? 1 : 0)))
       .child(div().flex_1())
       .when(!open && Boolean(status), el => el.child(mark(status, t)))
-      .when(isPinned(space) && !hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().child(icon("pin", 12).text_color(t.dim))))
       .when(!hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().text_size(11.5).text_color(t.dim).child(count ? String(count) : "")))
-      .when(hovered, el => el.child(button(t, `space-pin-${space.id}`, isPinned(space) ? "pin-off" : "pin", isPinned(space) ? "Unpin" : "Pin", () => setPinned(space, !isPinned(space)))))
       .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree && this.checkouts[space.id]?.repo ? " in its own worktree" : ""}`), e => e.modifiers.shift ? popup({ part: "menu", space: space.id }, 360) : newSession(space))));
   }
 
@@ -763,7 +752,6 @@ export default class NestedSessions extends View {
       ["New terminal", "terminal", () => newSession(space, null)],
       ...(space.machine ? [] : [["Change folder", "folder", () => pickSpaceFolder(space)]]),
       ["Rename", "square-pen", () => run("space.rename", { id: space.id })],
-      isPinned(space) ? ["Unpin", "pin-off", () => setPinned(space, false)] : ["Pin", "pin", () => setPinned(space, true)],
       ["Close space", "x", () => run("space.close", { id: space.id })],
     ];
   }
