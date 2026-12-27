@@ -1,6 +1,7 @@
 """Finds the sessions forked in the background with Claude Code's /fork.
-Reads {tab: pid of its Claude} as its argument. Prints {tab: [fork, oldest first, each followed by its own forks]}."""
+Reads {tab: pid of its Claude, or the conversation it had} as its argument. Prints {tab: [fork, oldest first, each followed by its own forks]}."""
 import glob, json, os, sys
+from itertools import islice
 
 HOME = os.path.expanduser("~/.claude")
 
@@ -14,8 +15,23 @@ def load(path):
         return {}
 
 
+def original(id):
+    """The conversation this one was branched from. A branch says so in the first messages it copied."""
+    for path in glob.glob(f"{HOME}/projects/*/{id}.jsonl"):
+        with open(path, "rb") as f:
+            for line in islice(f, 50):
+                if b'"forkedFrom"' in line:
+                    try:
+                        source = json.loads(line).get("forkedFrom")
+                    except ValueError:
+                        continue
+                    if source:
+                        return source.get("sessionId")
+    return None
+
+
 def main():
-    pids = json.loads(sys.argv[1])
+    tabs = json.loads(sys.argv[1])
     running = {job["jobId"]: job for job in map(load, glob.glob(f"{HOME}/sessions/*.json")) if job.get("jobId")}
     children = {}
     for path in glob.glob(f"{HOME}/jobs/*/state.json"):
@@ -37,10 +53,17 @@ def main():
                 yield fork
                 yield from under(fork["id"], seen | {fork["id"]})
 
-    found = {}
-    for tab, pid in pids.items():
-        id = load(f"{HOME}/sessions/{pid}.json").get("sessionId")
-        forks = list(under(id, {id})) if id else []
+    now = {tab: at if "-" in str(at) else load(f"{HOME}/sessions/{at}.json").get("sessionId") for tab, at in tabs.items()}
+    found, taken = {}, set(now.values())
+    for tab, id in now.items():
+        forks = []
+        while id and children:
+            forks += under(id, {id})
+            id = original(id)
+            # Its forks go to the session that has it open, or to the first branch of it.
+            if id in taken:
+                break
+            taken.add(id)
         if forks:
             found[tab] = forks
     print(json.dumps(found))
