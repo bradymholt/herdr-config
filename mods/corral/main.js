@@ -14,6 +14,7 @@ import { resumeOpened, stop as stopSession, stoppedAs } from "./stop.js";
 import { openPorts, PortsCard } from "./ports.js";
 import { hasOwnTree, isFinished, lookUpPrs, prBadge, PrsCard, prWaits } from "./prs.js";
 import { helperRow, helpersOf } from "./helpers.js";
+import { forkRow, forksOf, lookUpForks, nestedIn } from "./forks.js";
 import { noteShown, Switcher, switchSession } from "./switcher.js";
 import { Footer, UsageCard } from "./usage-view.js";
 import { inspect, listWorktrees, uncommitted, worktreeOf } from "./worktrees.js";
@@ -345,6 +346,7 @@ export default class Corral extends View {
     this.snoozedOpen = false;
     this.picked = new Set();
     this.order = [];
+    this.nested = new Set();
     if (checking()) return;
     this.lookUp(cx);
     cx.timer.every(1000, cx => { if (window()?.visible) this.lookUp(cx); });
@@ -412,6 +414,7 @@ export default class Corral extends View {
       try {
         const open = this.groups().flatMap(({ sessions }) => sessions).filter(({ tab }) => !tab.settled && !snoozedUntil(tab));
         const described = await describe(open);
+        lookUpForks(described.filter((_, i) => !open[i].space.machine)).catch(e => console.log(`corral: forks: ${e}`));
         const lists = new Map();
         const treesAt = (folder, on) => {
           const key = JSON.stringify([on, folder]);
@@ -584,8 +587,8 @@ export default class Corral extends View {
   header(t, { space, sessions, spaces: under }, open) {
     const hovered = this.hovered === `space-${space.id}`;
     const on = space.active && space.tabs.some(tab => tab.active && isPage(tab));
-    const active = sessions.filter(({ tab }) => !tab.settled && !snoozedUntil(tab)), count = active.length;
-    const all = panes(), status = URGENCY.find(s => s !== "idle" && active.some(({ tab }) => statusOf(tab, all) === s));
+    const active = sessions.filter(({ tab }) => !tab.settled && !snoozedUntil(tab)), count = active.filter(({ tab }) => !this.nested.has(tab.id)).length;
+    const all = panes(), status = URGENCY.find(s => s !== "idle" && active.some(({ tab }) => statusOf(tab, all) === s || (s !== "done" && forksOf(tab).some(fork => fork.status === s))));
     return h_flex().id(`space-${space.id}`).h(30).pl(8).pr(4).gap(8).flex_none().items_center().rounded(7)
       .when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover))).cursor_pointer().tooltip(tilde(folderOf(space)) ?? "No folder chosen yet")
       .on_mouse_down("left", () => { this.dragging = space.id; })
@@ -677,7 +680,8 @@ export default class Corral extends View {
       .sort((a, b) => (b.tab.settled_at ?? 0) - (a.tab.settled_at ?? 0));
     const snoozed = sessions.filter(s => snoozedUntil(s.tab)).sort((a, b) => snoozedUntil(a.tab) - snoozedUntil(b.tab));
     const open = sessions.filter(s => !s.tab.settled && !snoozedUntil(s.tab));
-    const visible = group => group.sessions.filter(({ tab, space }) => !tab.settled && !snoozedUntil(tab) && (!this.folded.has(group.space.id) || (tab.active && space.active)));
+    this.nested = nestedIn(open.map(({ tab }) => tab));
+    const visible = group => group.sessions.filter(({ tab, space }) => !tab.settled && !snoozedUntil(tab) && (this.folded.has(group.space.id) ? tab.active && space.active : !this.nested.has(tab.id)));
     this.order = near.flatMap(visible).map(({ tab }) => tab.id);
     this.anchor ??= this.order.find(id => open.some(({ tab, space }) => tab.id === id && tab.active && space.active));
     const picked = [...new Set([...waiting.map(({ tab }) => tab.id), ...this.order])].filter(id => this.picked.has(id));
@@ -704,7 +708,8 @@ export default class Corral extends View {
             const unfolded = !this.folded.has(group.space.id);
             return [this.draggable(t, group, groups, [
               v_flex().flex_none().rounded(10).bg(t.background).child(v_flex().p(4).rounded(10).bg(`${spaceColor(group.space)}${TINT}`)
-                .child(this.header(t, group, unfolded)).children(visible(group).flatMap(s => [this.session(t, s, all), ...helpersOf(s.tab, all).map(helper => helperRow(t, s.tab, helper))]))),
+                .child(this.header(t, group, unfolded)).children(visible(group).flatMap(s => [this.session(t, s, all), ...helpersOf(s.tab, all).map(helper => helperRow(t, s.tab, helper)),
+                  ...forksOf(s.tab).map(fork => forkRow(t, s.space, fork, { hovered: this.hovered === `fork-${fork.short}`, onHover: this.hover(`fork-${fork.short}`) }))]))),
               div().h(8).flex_none()])];
           })])))
       .when(snoozed.length > 0, el => el.child(v_flex().flex_none().max_h("30%").px(8).py(4).border_t(1).border_color(t.border)

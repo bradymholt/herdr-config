@@ -3,6 +3,7 @@ import { h_flex, Input, InputState, v_flex } from "gpui-base";
 import { appHome, closeOverlay, exec, hc, knownAgents, notify, panes, props, run, spaces } from "herdr";
 import { conversationOf, resumeArgv } from "./conversations.js";
 import { folderOf, later, tilde } from "./data.js";
+import { openForkOf } from "./forks.js";
 import { ago, icon, programIcon } from "./parts.js";
 import { stoppedTabOf } from "./stop.js";
 
@@ -24,6 +25,7 @@ async function openTabOf({ id, agent }) {
 async function open({ id, agent, cwd, exists }) {
   const tab = await openTabOf({ id, agent });
   if (tab) return run("tab.select", { id: tab });
+  if (openForkOf(id)) return;
   const main = cwd.split("/.claude/worktrees/")[0];
   const folder = exists ? cwd : main;
   if ((await exec("test", ["-d", folder])).code !== 0)

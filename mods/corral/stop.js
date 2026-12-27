@@ -25,7 +25,9 @@ async function resumeCommand(program, foreground, on) {
   const { argv, cwd } = foreground;
   const id = await conversationOf(program.key, foreground, on);
   let command = argv;
-  if (program.key === "claude") {
+  // A fork is open here. It runs on in the background.
+  if (argv[1] === "attach") command = argv;
+  else if (program.key === "claude") {
     const at = argv.indexOf("--model");
     command = [...(id ? resumeArgv("claude", id) : ["claude"]), ...(at > 0 ? argv.slice(at, at + 2) : [])];
   } else if (id) command = resumeArgv(program.key, id);
