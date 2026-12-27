@@ -176,6 +176,7 @@ export class SpacePage {
   worktreeSection(t) {
     const trees = this.trees?.slice(1) ?? [];
     const free = trees.filter(tree => this.found[tree.path] && !this.found[tree.path].blocked);
+    const removable = trees.filter(tree => !this.removing?.has(tree.path) && (free.includes(tree) || this.found[tree.path]?.force));
     const n = this.picked.size;
     const risky = trees.filter(tree => this.picked.has(tree.path) && this.found[tree.path]?.blocked);
     const redraw = change => (_e, cx) => { change(); cx.notify(); };
@@ -185,6 +186,8 @@ export class SpacePage {
         ...(this.confirming || n ? [] : [refresh]),
         ...(free.length > 1 && !this.confirming && free.some(tree => !this.picked.has(tree.path))
           ? [action(t, "trees-all", `Select all ${free.length} safe`, redraw(() => { for (const tree of free) this.picked.add(tree.path); }))] : []),
+        ...(removable.length > Math.max(free.length, 1) && !this.confirming && removable.some(tree => !this.picked.has(tree.path))
+          ? [action(t, "trees-every", `Select all ${removable.length}`, redraw(() => { for (const tree of removable) this.picked.add(tree.path); }))] : []),
         ...(n && !this.confirming ? [action(t, "trees-clear", "Clear", redraw(() => this.picked.clear())),
           action(t, "trees-remove", `Remove ${n}`, redraw(() => { this.confirming = true; }), t.foreground)] : [])),
       ...(this.confirming ? [h_flex().mx(10).mb(8).p(12).gap(10).flex_none().items_center().rounded(8).bg(t.raised)
@@ -193,8 +196,8 @@ export class SpacePage {
           .child(div().text_size(12).text_color(t.muted).child(risky.length
             ? "Branches stay. Files Git ignores, such as .env, are deleted for good, and so is this unsaved work:"
             : "Branches and commits stay. Files Git ignores, such as .env, are deleted for good."))
-          .children(risky.map(tree => h_flex().gap(8).text_size(12).child(div().min_w(0).truncate().child(tree.name))
-            .child(div().flex_none().text_color(t.blocked).child(this.found[tree.path].blocked)))))
+          .when(risky.length > 0, el => el.child(v_flex().max_h(180).child(v_flex().id("confirm-risky").min_h(0).overflow_y_scrollbar().mode("hover").children(risky.map(tree => h_flex().flex_none().gap(8).text_size(12).child(div().min_w(0).truncate().child(tree.name))
+            .child(div().flex_none().text_color(t.blocked).child(this.found[tree.path].blocked))))))))
         .child(action(t, "confirm-no", "Cancel", redraw(() => { this.confirming = false; })))
         .child(action(t, "confirm-yes", risky.length ? "Delete anyway" : "Remove", (_e, cx) => this.remove(cx), t.blocked))] : []),
       ...(trees.length ? trees.map(tree => this.worktree(t, tree))
