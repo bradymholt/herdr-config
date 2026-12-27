@@ -65,19 +65,24 @@ export async function checkout(cwd, on) {
 
 const DEFAULTS = "nested-sessions.defaults";
 const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"] };
+// Herdr lists these too. Antigravity's CLI replaced Gemini's.
+const NOT_OFFERED = ["gemini", "amp"];
 
 /**
  * A space's settings: the { agent, worktree } its + starts, each agent's model ({ [agent.key]: { id, name } }),
  * and the hours after which a quiet session settles and a settled one closes (0: never),
  * and whether that also removes its worktree when nothing in it is unsaved.
  */
-export const defaultsOf = space => ({ agent: CLAUDE, worktree: false, models: {}, settleAfter: 0, closeAfter: 168, removeTrees: true, ...shared(DEFAULTS)?.[keyOf(space)] });
+export const defaultsOf = space => {
+  const saved = { agent: CLAUDE, worktree: false, models: {}, settleAfter: 0, closeAfter: 168, removeTrees: true, ...shared(DEFAULTS)?.[keyOf(space)] };
+  return NOT_OFFERED.includes(saved.agent.key) ? { ...saved, agent: CLAUDE } : saved;
+};
 export const setDefaults = (space, change) =>
   setShared(DEFAULTS, { ...shared(DEFAULTS), [keyOf(space)]: { ...defaultsOf(space), ...change } });
 
-/** The agents a machine can start. Antigravity's CLI replaced Gemini's, which Herdr still lists. */
+/** The agents a machine can start. */
 export const installedAgents = async on =>
-  (await knownAgents({ on }).catch(() => [])).filter(a => a.installed && a.key !== "gemini");
+  (await knownAgents({ on }).catch(() => [])).filter(a => a.installed && !NOT_OFFERED.includes(a.key));
 
 /** The command that starts an agent with the model chosen for this space. */
 export const commandOf = (space, agent = defaultsOf(space).agent) => {
