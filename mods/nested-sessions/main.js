@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, appHome, checking, closeOverlay, exec, keys, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
-import { adoptDefault, checkout, cwdOf, defaultsOf, doWaiting, folderOf, installedAgents, isDefault, isPage, later, leadOf, newDefaultSession, newSpace, NO_DEFAULT, newSession, openPage, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, tilde } from "./data.js";
+import { addPage, checkout, cwdOf, defaultsOf, doWaiting, folderOf, installedAgents, isPage, isPinned, later, leadOf, newPinnedSession, newSpace, newSession, openPage, pickSpaceFolder, spaceName, sessionName, setDefaults, setFolder, setPinned, tilde } from "./data.js";
 import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
 import { closeTab } from "./closing.js";
 import { closePalette, PaletteDialog } from "./palette.js";
@@ -73,11 +73,11 @@ function snooze(ids, until) {
 
 /** Puts a listed space, with the worktree spaces listed under it, in the place of another. */
 function moveGroup(groups, from, to) {
-  const order = groups.filter(({ space }) => space !== NO_DEFAULT);
+  const order = [...groups];
   const moving = groups[from], target = groups[to];
   order.splice(order.indexOf(moving), 1);
   const at = order.indexOf(target);
-  order.splice(from < to || isDefault(target.space) ? at + 1 : at, 0, moving);
+  order.splice(from < to ? at + 1 : at, 0, moving);
   const wanted = order.flatMap(({ space, spaces: all }) => [space.id, ...all.filter(id => id !== space.id)]);
   const now = spaces().map(s => s.id);
   wanted.forEach((id, i) => {
@@ -119,10 +119,10 @@ async function closeSettled(ids, removing = new Set()) {
     const now = at();
     if (!now.tab?.settled) continue;
     // A space closes with its last tab, so its page takes over. One made for a worktree may go.
-    if (now.space.tabs.length === 1 && !isDefault(now.space)) {
+    if (now.space.tabs.length === 1) {
       const folder = folderOf(now.space) ?? cwdOf(now.space);
       if (!(await checkout(folder, now.space.machine).catch(() => null))?.linked)
-        run("tab.new", { space: now.space.id, name: "Overview", mod: "nested-sessions", props: { part: "page", space: now.space.id }, focus: false });
+        addPage(now.space, false);
     }
     run("tab.close", { id, confirmed: true });
     if (remove) {
@@ -222,12 +222,12 @@ function togglePanel(id) {
 
 /** The space whose sessions a space is listed with: its repository's, when it is a worktree. */
 async function listedUnder(space) {
-  if (!space || isDefault(space)) return space;
+  if (!space) return null;
   const at = s => checkout(folderOf(s) ?? cwdOf(s), s.machine).catch(() => null);
   const mine = await at(space);
   if (!mine?.linked) return space;
   for (const other of spaces()) {
-    if (other.machine !== space.machine || isDefault(other)) continue;
+    if (other.machine !== space.machine) continue;
     const its = await at(other);
     if (its && !its.linked && its.repo === mine.repo) return other;
   }
@@ -236,8 +236,11 @@ async function listedUnder(space) {
 
 async function command(name) {
   if (name === "files" || name === "changes") return togglePanel(name);
-  if (name === "default") return newDefaultSession();
-  if (name === "new") return newSession(await listedUnder(spaces().find(s => s.active)) ?? NO_DEFAULT);
+  if (name === "pinned") return newPinnedSession();
+  if (name === "new") {
+    const space = await listedUnder(spaces().find(s => s.active));
+    return space ? newSession(space) : newSpace();
+  }
   if (name === "later") return doWaiting();
   if (name === "switch" || name === "switch-back") return switchSession(name === "switch" ? 1 : -1);
   if (name === "palette") return closePalette() || openOverlay({ mod: "nested-sessions", kind: "dialog", width: 680, height: 478, props: { part: "palette" } });
@@ -333,9 +336,8 @@ export default class NestedSessions extends View {
   /** Finds the repository of each space that has moved since the last look. */
   lookUp(cx) {
     if (this.looking) return;
-    adoptDefault();
     const all = panes();
-    const moved = spaces().map(space => ({ space, cwd: cwdOf(space, all) }))
+    const moved = spaces().map(space => ({ space, cwd: folderOf(space) ?? cwdOf(space, all) }))
       .filter(({ space, cwd }) => cwd && this.checkouts[space.id]?.cwd !== cwd);
     if (!moved.length) return;
     this.looking = true;
@@ -418,7 +420,7 @@ export default class NestedSessions extends View {
     const key = space => JSON.stringify([space.machine, this.checkouts[space.id]?.repo]);
     for (const space of spaces()) {
       const at = this.checkouts[space.id];
-      if (at?.repo && !at.linked && !isDefault(space) && !mains.has(key(space))) mains.set(key(space), space.id);
+      if (at?.repo && !at.linked && !mains.has(key(space))) mains.set(key(space), space.id);
     }
     const found = new Map();
     const add = (id, space, sessions) => {
@@ -429,13 +431,15 @@ export default class NestedSessions extends View {
       group.sessions.push(...sessions);
     };
     for (const space of spaces()) {
-      const linked = !isDefault(space) && this.checkouts[space.id]?.linked;
+      const linked = this.checkouts[space.id]?.linked;
       const main = linked && mains.get(key(space));
       add(main || space.id, space, space.tabs.filter(tab => !isPage(tab)).map(tab => ({ tab, space, worktree: main ? spaceName(space) : null })));
     }
     const groups = [...found.values()];
-    const mine = groups.find(group => isDefault(group.space)) ?? { space: NO_DEFAULT, sessions: [], spaces: [] };
-    return [mine, ...groups.filter(group => group !== mine)];
+    return [...new Set(groups.map(({ space }) => space.machine))].flatMap(machine => {
+      const its = groups.filter(({ space }) => space.machine === machine);
+      return [...its.filter(({ space }) => isPinned(space)), ...its.filter(({ space }) => !isPinned(space))];
+    });
   }
 
   toggle(id, cx) {
@@ -520,17 +524,18 @@ export default class NestedSessions extends View {
       .when(hovered && layout === "ready", el => el.child(button(t, `machine-add-${name}`, "folder-plus", `Add a space on ${name}`, () => addSpace(name))));
   }
 
-  /** A space with its sessions, which can be dropped on another of its machine to go in its place. */
+  /** A space with its sessions, which can be dropped on another of its machine to go in its place. Pinned ones stay above the rest. */
   draggable(t, group, groups, children) {
     const { id } = group.space;
     const at = one => groups.findIndex(({ space }) => space.id === one);
     const target = this.dragging && this.over === id && this.dragging !== id;
-    const below = at(this.dragging) < at(id) || isDefault(group.space);
+    const below = at(this.dragging) < at(id);
+    const fits = from => from?.space.machine === group.space.machine && isPinned(from.space) === isPinned(group.space);
     return v_flex().id(`group-${id}`).relative().flex_none().when(this.over && this.dragging === id && this.over !== id, el => el.opacity(0.5))
       .on_mouse_move((e, cx) => {
         if (!this.dragging) return;
         const from = groups[at(this.dragging)];
-        const over = e.pressed_button === "left" && from?.space.machine === group.space.machine ? id : null;
+        const over = e.pressed_button === "left" && fits(from) ? id : null;
         if (e.pressed_button !== "left") this.dragging = null;
         if (this.over === over) return;
         this.over = over;
@@ -540,7 +545,7 @@ export default class NestedSessions extends View {
         const from = this.dragging;
         this.dragging = this.over = null;
         cx.notify();
-        if (from && from !== id && groups[at(from)]?.space.machine === group.space.machine) moveGroup(groups, at(from), at(id));
+        if (from && from !== id && fits(groups[at(from)])) moveGroup(groups, at(from), at(id));
       })
       .children(children)
       .when(Boolean(target), el => el.child(div().absolute().left(4).right(4).h(2).rounded(1).bg(t.accent)
@@ -548,23 +553,23 @@ export default class NestedSessions extends View {
   }
 
   header(t, { space, sessions }, open) {
-    const empty = space === NO_DEFAULT;
     const hovered = this.hovered === `space-${space.id}`;
     const on = space.active && space.tabs.some(tab => tab.active && isPage(tab));
     const status = URGENCY.find(s => s !== "idle" && sessions.some(({ tab }) => !tab.settled && !snoozedUntil(tab) && tab.status === s));
     return h_flex().id(`space-${space.id}`).h(30).pl(8).pr(4).gap(8).flex_none().items_center().rounded(7)
       .when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover))).cursor_pointer().tooltip(tilde(folderOf(space)) ?? "No folder chosen yet")
-      .on_mouse_down("left", () => { if (!isDefault(space)) this.dragging = space.id; })
-      .on_hover(this.hover(`space-${space.id}`)).on_click(() => empty ? newDefaultSession() : openPage(space))
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); if (!empty) popup({ part: "menu", space: space.id }, 360); })
-      .child(badge(space, spaceName(space), t, isDefault(space)))
+      .on_mouse_down("left", () => { this.dragging = space.id; })
+      .on_hover(this.hover(`space-${space.id}`)).on_click(() => openPage(space))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); popup({ part: "menu", space: space.id }, 360); })
+      .child(badge(space, spaceName(space)))
       .child(div().flex_initial().min_w(0).truncate().text_size(14).font_bold().text_color(t.foreground).child(spaceName(space)))
       .child(h_flex().id(`fold-${space.id}`).size(20).ml(-4).flex_none().items_center().justify_center().rounded(5).text_color(t.dim)
         .hover(s => s.bg(t.selected).text_color(t.foreground)).tooltip(open ? "Fold" : "Unfold").on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(space.id, cx); }).child(icon(open ? "chevron-down" : "chevron-right", 12).opacity(!open || hovered ? 1 : 0)))
       .child(div().flex_1())
       .when(!open && Boolean(status), el => el.child(mark(status, t)))
-      .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree && this.checkouts[space.id]?.repo ? " in its own worktree" : ""}`), e => empty ? newDefaultSession() : e.modifiers.shift ? popup({ part: "menu", space: space.id }, 360) : newSession(space))));
+      .when(isPinned(space) && !hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().child(icon("pin", 12).text_color(t.dim))))
+      .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree && this.checkouts[space.id]?.repo ? " in its own worktree" : ""}`), e => e.modifiers.shift ? popup({ part: "menu", space: space.id }, 360) : newSession(space))));
   }
 
   /** `list` tells apart rows for the same session: it can be under Needs you and its space at once. */
@@ -746,7 +751,8 @@ export default class NestedSessions extends View {
       ["New terminal", "terminal", () => newSession(space, null)],
       ...(space.machine ? [] : [["Change folder", "folder", () => pickSpaceFolder(space)]]),
       ["Rename", "square-pen", () => run("space.rename", { id: space.id })],
-      ...(isDefault(space) ? [] : [["Close space", "x", () => run("space.close", { id: space.id })]]),
+      isPinned(space) ? ["Unpin", "pin-off", () => setPinned(space, false)] : ["Pin", "pin", () => setPinned(space, true)],
+      ["Close space", "x", () => run("space.close", { id: space.id })],
     ];
   }
 

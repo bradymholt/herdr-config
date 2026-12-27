@@ -17,28 +17,21 @@ export function doWaiting() {
 
 const FOLDERS = "nested-sessions.folders";
 
-const DEFAULT = "nested-sessions.default";
+const PINNED = "nested-sessions.pinned";
 
-/** Stands in for the Default space while nothing is open in it: Herdr closes a space with its last tab. */
-export const NO_DEFAULT = { id: "default", name: "Default", named: true, machine: null, active: false, tabs: [] };
+export const isPinned = space => Boolean(shared(PINNED)?.includes(space.id));
 
-/** The space for sessions not tied to a repository. A new one goes by its name until its id is recorded. */
-export const isDefault = space => space === NO_DEFAULT || space.id === shared(DEFAULT)
-  || (!space.machine && space.named && space.name === "Default" && !spaces().some(s => s.id === shared(DEFAULT)));
-
-/** Records a new Default space and puts it first. */
-export function adoptDefault() {
-  const space = spaces().find(isDefault);
-  if (!space || space.id === shared(DEFAULT)) return;
-  setShared(DEFAULT, space.id);
-  run("space.move", { id: space.id, index: 1 });
+/** Pinned spaces come first on their machine. Each keeps its page open, since Herdr closes a space with its last tab. */
+export function setPinned(space, on) {
+  const others = (shared(PINNED) ?? []).filter(id => id !== space.id);
+  setShared(PINNED, on ? [...others, space.id] : others);
+  if (on && !space.tabs.some(isPage)) addPage(space, false);
+  const all = spaces(), start = all.findIndex(s => s.machine === space.machine);
+  run("space.move", { id: space.id, index: start + all.filter(s => s.machine === space.machine && others.includes(s.id)).length + 1 });
 }
 
-// Its settings outlive the space, which gets a new id each time it opens.
-const keyOf = space => isDefault(space) ? NO_DEFAULT.id : space.id;
-
-export const folderOf = space => shared(FOLDERS)?.[keyOf(space)] ?? (isDefault(space) ? home() : null);
-export const setFolder = (space, folder) => setShared(FOLDERS, { ...shared(FOLDERS), [keyOf(space)]: folder });
+export const folderOf = space => shared(FOLDERS)?.[space.id] ?? null;
+export const setFolder = (space, folder) => setShared(FOLDERS, { ...shared(FOLDERS), [space.id]: folder });
 export const tilde = path => path === home() ? "~" : path?.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path;
 
 /** Herdr names an unnamed space after where its first session is, which can be a worktree. */
@@ -74,11 +67,11 @@ const NOT_OFFERED = ["gemini", "amp"];
  * and whether that also removes its worktree when nothing in it is unsaved.
  */
 export const defaultsOf = space => {
-  const saved = { agent: CLAUDE, worktree: true, models: {}, settleAfter: 0, closeAfter: 168, removeTrees: true, ...shared(DEFAULTS)?.[keyOf(space)] };
+  const saved = { agent: CLAUDE, worktree: true, models: {}, settleAfter: 0, closeAfter: 168, removeTrees: true, ...shared(DEFAULTS)?.[space.id] };
   return NOT_OFFERED.includes(saved.agent.key) ? { ...saved, agent: CLAUDE } : saved;
 };
 export const setDefaults = (space, change) =>
-  setShared(DEFAULTS, { ...shared(DEFAULTS), [keyOf(space)]: { ...defaultsOf(space), ...change } });
+  setShared(DEFAULTS, { ...shared(DEFAULTS), [space.id]: { ...defaultsOf(space), ...change } });
 
 /** The agents a machine can start. */
 export const installedAgents = async on =>
@@ -122,11 +115,15 @@ export async function newSession(space, agent = defaultsOf(space).agent) {
     try { folder = await addWorktree(repo, space.machine); }
     catch (e) { return notify({ title: "Couldn't make a worktree", body: e.message, level: "error" }); }
   }
-  if (space === NO_DEFAULT) run("space.new", { name: space.name, folder, machine: "", ...(argv && { argv }) });
-  else run("tab.new", { space: space.id, folder, ...(argv && { argv }) });
+  run("tab.new", { space: space.id, folder, ...(argv && { argv }) });
 }
 
-export const newDefaultSession = () => newSession(spaces().find(isDefault) ?? NO_DEFAULT);
+/** Starts a session in the first pinned space. */
+export function newPinnedSession() {
+  const space = spaces().find(isPinned);
+  if (space) return newSession(space);
+  notify({ title: "No space is pinned", body: "Right-click a space and choose Pin.", level: "info" });
+}
 
 export async function newSpace() {
   const folder = await pickFolder({ prompt: "Add space" });
@@ -137,7 +134,6 @@ export async function newSpace() {
 export function openSpace(folder, machine) {
   const existing = spaces().find(s => s.machine === machine && (folderOf(s) ?? (machine && cwdOf(s))) === folder);
   if (existing) run("space.select", { id: existing.id });
-  else if (!machine && folder === folderOf(NO_DEFAULT)) newDefaultSession();
   else run("space.new", { folder, machine: machine ?? "", argv: CLAUDE.run });
 }
 
@@ -168,8 +164,11 @@ export async function pickSpaceFolder(space) {
   if (folder) setFolder(space, folder);
 }
 
+export const addPage = (space, focus = true) =>
+  run("tab.new", { space: space.id, name: "Overview", mod: "nested-sessions", props: { part: "page", space: space.id }, focus });
+
 export function openPage(space) {
   const page = space.tabs.find(tab => isPage(tab));
   if (page) run("tab.select", { id: page.id });
-  else run("tab.new", { space: space.id, name: "Overview", mod: "nested-sessions", props: { part: "page", space: space.id } });
+  else addPage(space);
 }

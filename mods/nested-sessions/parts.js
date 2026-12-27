@@ -33,9 +33,8 @@ function spaceColor(space) {
 }
 
 /** The space's initial on its color. */
-export function badge(space, name, t, plain) {
-  const color = plain ? null : spaceColor(space);
-  return h_flex().size(18).flex_none().items_center().justify_center().rounded(5).bg(color ?? "#6b7280")
+export function badge(space, name) {
+  return h_flex().size(18).flex_none().items_center().justify_center().rounded(5).bg(spaceColor(space))
     .text_size(11).font_bold().text_color("#ffffff").child([...name][0]?.toUpperCase() ?? "?");
 }
 

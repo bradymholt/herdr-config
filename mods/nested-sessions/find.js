@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, Input, InputState, v_flex } from "gpui-base";
 import { appHome, closeOverlay, exec, hc, home, notify, panes, props, readTextFile, run, spaces } from "herdr";
-import { folderOf, isDefault, later, tilde } from "./data.js";
+import { folderOf, later, tilde } from "./data.js";
 import { ago, icon } from "./parts.js";
 import { stoppedTabOf } from "./stop.js";
 
@@ -28,7 +28,7 @@ async function open({ id, cwd, exists }) {
   if ((await exec("test", ["-d", folder])).code !== 0)
     return notify({ title: "Couldn't open that conversation", body: `Its folder is gone: ${tilde(folder)}`, level: "error" });
   const local = spaces().filter(s => !s.machine);
-  const space = local.find(s => !isDefault(s) && folderOf(s) === main) ?? local.find(isDefault);
+  const space = local.find(s => folderOf(s) === main);
   const argv = ["claude", "--resume", id];
   if (space) run("tab.new", { space: space.id, folder, argv });
   else run("space.new", { folder, machine: "", argv });

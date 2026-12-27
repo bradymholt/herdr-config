@@ -94,7 +94,7 @@ export class PortsCard {
       .child(h_flex().h(HEAD).px(14).flex_none().items_center().text_size(12.5).font_semibold().child("Ports"))
       .when(!all.length, el => el.child(div().h(ROW).px(14).flex_none().text_size(12).text_color(t.dim).child("Nothing is listening in your spaces")))
       .child(v_flex().id("ports-list").min_h(0).px(6).pb(8).overflow_y_scrollbar().mode("hover").children(all.flatMap(({ space, ports }) => [
-        h_flex().h(GROUP).px(8).gap(8).flex_none().items_center().child(badge(space, spaceName(space), t)).child(div().min_w(0).truncate().text_size(12.5).font_medium().child(spaceName(space))),
+        h_flex().h(GROUP).px(8).gap(8).flex_none().items_center().child(badge(space, spaceName(space))).child(div().min_w(0).truncate().text_size(12.5).font_medium().child(spaceName(space))),
         ...ports.map(port => this.row(t, port))])));
   }
 }
