@@ -654,7 +654,6 @@ export default class Corral extends View {
     this.anchor ??= this.order.find(id => open.some(({ tab, space }) => tab.id === id && tab.active && space.active));
     const picked = [...new Set([...waiting.map(({ tab }) => tab.id), ...this.order])].filter(id => this.picked.has(id));
     this.picking = picked.length > 0;
-    const isFolded = ({ name }) => this.folded.has(machineKey(name));
     const machineRow = machine => this.machineHeader(t, machine, groups.filter(({ space }) => space.machine === machine.name));
     const known = otherMachines();
     const lost = [...new Set(groups.map(({ space }) => space.machine))].filter(name => name && !known.some(m => m.name === name)).map(name => ({ name, layout: "unavailable" }));
@@ -671,7 +670,7 @@ export default class Corral extends View {
         .child(v_flex().id("waiting-list").min_h(0).overflow_y_scrollbar().mode("hover")
           .children(waiting.map(s => this.session(t, s, all, "waiting"))))))
       .child(v_flex().id("corral-list").flex_1().min_h(0).mt(8).px(8).pb(8).overflow_y_scrollbar().mode("hover")
-        .children([{ name: null }, ...[...known, ...lost].filter(machine => !isFolded(machine))].flatMap(machine => [
+        .children([{ name: null }, ...known, ...lost].flatMap(machine => [
           ...(machine.name ? [machineRow(machine)] : []),
           ...near.filter(({ space }) => space.machine === machine.name).flatMap(group => {
             const unfolded = !this.folded.has(group.space.id);
@@ -695,9 +694,7 @@ export default class Corral extends View {
           .child(div().text_color(t.dim).child(String(settled.length))).child(div().flex_1())
           .child(this.closeButtons(t, settled.map(({ tab }) => tab.id))))
         .when(this.settledOpen, el => el.child(v_flex().id("settled-list").min_h(0).overflow_y_scrollbar().mode("hover")
-          .children(settled.map(s => this.session(t, s, all, "settled")))))))
-      .when([...known, ...lost].some(isFolded), el => el.child(v_flex().flex_none().px(8).pb(4).border_t(1).border_color(t.border)
-        .children([...known, ...lost].filter(isFolded).map(machineRow))));
+          .children(settled.map(s => this.session(t, s, all, "settled")))))));
   }
 
   /** Stands in for the tab row: what is on screen, and the side panels. */
