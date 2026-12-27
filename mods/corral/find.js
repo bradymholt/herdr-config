@@ -1,27 +1,28 @@
 import { div } from "gpui-kit";
 import { h_flex, Input, InputState, v_flex } from "gpui-base";
-import { appHome, closeOverlay, exec, hc, home, notify, panes, props, readTextFile, run, spaces } from "herdr";
+import { appHome, closeOverlay, exec, hc, knownAgents, notify, panes, props, run, spaces } from "herdr";
+import { conversationOf, resumeArgv } from "./conversations.js";
 import { folderOf, later, tilde } from "./data.js";
-import { ago, icon } from "./parts.js";
+import { ago, icon, programIcon } from "./parts.js";
 import { stoppedTabOf } from "./stop.js";
 
 const ROW = 52, LIST = 416;
 
 /** The tab that has a conversation open, if any. */
-async function openTabOf(id) {
+async function openTabOf({ id, agent }) {
   const stopped = stoppedTabOf(id);
   if (stopped) return stopped;
-  const found = await Promise.all(panes().filter(p => p.program?.key === "claude" && !p.terminal.includes("/")).map(async pane => {
+  const found = await Promise.all(panes().filter(p => p.program?.key === agent && !p.terminal.includes("/")).map(async pane => {
     try {
-      const { pid } = JSON.parse((await hc(["get", pane.terminal, "--json"])).stdout).foreground;
-      return JSON.parse(await readTextFile(`${home()}/.claude/sessions/${pid}.json`)).sessionId === id ? pane.tab : null;
+      const { foreground } = JSON.parse((await hc(["get", pane.terminal, "--json"])).stdout);
+      return await conversationOf(agent, foreground) === id ? pane.tab : null;
     } catch { return null; }
   }));
   return found.find(Boolean) ?? null;
 }
 
-async function open({ id, cwd, exists }) {
-  const tab = await openTabOf(id);
+async function open({ id, agent, cwd, exists }) {
+  const tab = await openTabOf({ id, agent });
   if (tab) return run("tab.select", { id: tab });
   const main = cwd.split("/.claude/worktrees/")[0];
   const folder = exists ? cwd : main;
@@ -29,12 +30,12 @@ async function open({ id, cwd, exists }) {
     return notify({ title: "Couldn't open that conversation", body: `Its folder is gone: ${tilde(folder)}`, level: "error" });
   const local = spaces().filter(s => !s.machine);
   const space = local.find(s => folderOf(s) === main);
-  const argv = ["claude", "--resume", id];
+  const argv = resumeArgv(agent, id);
   if (space) run("tab.new", { space: space.id, folder, argv });
   else run("space.new", { folder, machine: "", argv });
 }
 
-/** Search over past Claude conversations. */
+/** Search over past conversations. */
 export class FindDialog {
   constructor(cx, query = "") {
     this.at = 0;
@@ -44,6 +45,11 @@ export class FindDialog {
     this.input.on("change", (_e, cx) => this.search(cx, 180));
     this.input.on("submit", () => this.go(this.results?.[this.at]));
     this.input.focus();
+    this.programs = {};
+    cx.spawn(async cx => {
+      this.programs = Object.fromEntries((await knownAgents()).map(a => [a.key, a]));
+      cx.notify();
+    });
     this.search(cx, 0);
   }
 
@@ -101,7 +107,7 @@ export class FindDialog {
         .children(results.map((result, i) => ({ result, i, top: i * ROW - this.scroll })).filter(({ top }) => top > -ROW && top < LIST)
           .map(({ result, i, top }) => v_flex().id(`found-${result.id}`).absolute().left(8).right(8).top(top).h(ROW).px(10).gap(2).justify_center().rounded(7).cursor_pointer()
             .when(i === this.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).on_click(() => this.go(result))
-            .child(h_flex().gap(10).items_center().child(div().flex_1().min_w(0).truncate().child(result.title))
+            .child(h_flex().gap(8).items_center().child(programIcon(this.programs[result.agent], t)).child(div().flex_1().min_w(0).truncate().child(result.title))
               .child(div().flex_none().max_w(220).truncate().text_size(11.5).text_color(t.dim).child(`${tilde(result.cwd).split("/").pop()} · ${ago(result.at)}`)))
             .child(h_flex().min_w(0).overflow_hidden().text_size(12).text_color(t.dim).child(div().flex_none().child(result.snippet[0].replace(/ /g, "\u00a0")))
               .child(div().flex_none().text_color(t.accent).child(result.snippet[1].replace(/ /g, "\u00a0"))).child(div().flex_1().min_w(0).truncate().child(result.snippet[2].replace(/^ /, "\u00a0"))))))) ;

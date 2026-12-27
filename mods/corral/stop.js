@@ -1,4 +1,5 @@
 import { exec, hc, panes, setShared, shared, spaces } from "herdr";
+import { conversationOf, resumeArgv } from "./conversations.js";
 
 // What each settled session was running: { [tab id]: { name, program, cwd, resume: [{ terminal, command }] } }.
 const STOPPED = "corral.stopped";
@@ -19,19 +20,17 @@ const find = id => {
 
 const quote = s => /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`;
 
-/** The id of the conversation a Claude process has open, or "" when nothing was said in it yet. */
-const CONVERSATION = `id=$(sed -n 's/.*"sessionId": *"\\([^"]*\\)".*/\\1/p' "$HOME/.claude/sessions/$1.json" | head -1)
-[ -n "$id" ] && ls "$HOME"/.claude/projects/*/"$id.jsonl" >/dev/null 2>&1 && printf %s "$id"`;
-
-async function resumeCommand(program, { argv, cwd, pid }, on) {
+async function resumeCommand(program, foreground, on) {
   if (!program.agent) return null;
-  let command = argv.map(quote).join(" ");
+  const { argv, cwd } = foreground;
+  const id = await conversationOf(program.key, foreground, on);
+  let command = argv;
   if (program.key === "claude") {
     const at = argv.indexOf("--model");
-    const id = (await exec("sh", ["-c", CONVERSATION, "sh", String(pid)], { on })).stdout.trim();
-    command = ["claude", ...(at > 0 ? argv.slice(at, at + 2) : []), ...(id ? ["--resume", id] : [])].map(quote).join(" ");
-  } else if (program.key === "codex") command = "codex resume";
-  return `cd ${quote(cwd)} && ${command}`;
+    command = [...(id ? resumeArgv("claude", id) : ["claude"]), ...(at > 0 ? argv.slice(at, at + 2) : [])];
+  } else if (id) command = resumeArgv(program.key, id);
+  else if (program.key === "codex") command = ["codex", "resume"];
+  return `cd ${quote(cwd)} && ${command.map(quote).join(" ")}`;
 }
 
 /** Ends what a settled session runs. Its shell stays, so the session keeps its place and can be resumed. */
