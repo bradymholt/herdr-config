@@ -555,7 +555,8 @@ export default class NestedSessions extends View {
   header(t, { space, sessions }, open) {
     const hovered = this.hovered === `space-${space.id}`;
     const on = space.active && space.tabs.some(tab => tab.active && isPage(tab));
-    const status = URGENCY.find(s => s !== "idle" && sessions.some(({ tab }) => !tab.settled && !snoozedUntil(tab) && tab.status === s));
+    const active = sessions.filter(({ tab }) => !tab.settled && !snoozedUntil(tab)), count = active.length;
+    const status = URGENCY.find(s => s !== "idle" && active.some(({ tab }) => tab.status === s));
     return h_flex().id(`space-${space.id}`).h(30).pl(8).pr(4).gap(8).flex_none().items_center().rounded(7)
       .when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover))).cursor_pointer().tooltip(tilde(folderOf(space)) ?? "No folder chosen yet")
       .on_mouse_down("left", () => { this.dragging = space.id; })
@@ -568,7 +569,8 @@ export default class NestedSessions extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(space.id, cx); }).child(icon(open ? "chevron-down" : "chevron-right", 12).opacity(!open || hovered ? 1 : 0)))
       .child(div().flex_1())
       .when(!open && Boolean(status), el => el.child(mark(status, t)))
-      .when(isPinned(space) && !hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().child(icon("pin", 12).text_color(t.dim))).child(div().size(22).flex_none()))
+      .when(isPinned(space) && !hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().child(icon("pin", 12).text_color(t.dim))))
+      .when(!hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().text_size(11.5).text_color(t.dim).child(count ? String(count) : "")))
       .when(hovered, el => el.child(button(t, `space-pin-${space.id}`, isPinned(space) ? "pin-off" : "pin", isPinned(space) ? "Unpin" : "Pin", () => setPinned(space, !isPinned(space)))))
       .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree && this.checkouts[space.id]?.repo ? " in its own worktree" : ""}`), e => e.modifiers.shift ? popup({ part: "menu", space: space.id }, 360) : newSession(space))));
   }
@@ -587,7 +589,7 @@ export default class NestedSessions extends View {
     const open = !tab.settled && !until;
     // What's left for the name, at about 6.5 px a letter.
     const width = findNode(layout(), "sidebar")?.size?.px ?? 268;
-    const room = (width - (open ? 86 : 72 + (worktree ? 20 : 0) + (group ? 98 : 0))) / 6.5;
+    const room = (width - (open ? 94 : 72 + (worktree ? 20 : 0) + (group ? 98 : 0))) / 6.5;
     const vivid = on || hovered || status === "working" || status === "blocked";
     const base = el => el.id(`session-${row}`).pl(8).pr(4).flex_none().rounded(7).cursor_pointer()
       .when(on, el => el.bg(t.selected)).when(!on && picked, el => el.bg(t.hover)).when(!on, el => el.hover(s => s.bg(t.hover)))
@@ -597,7 +599,7 @@ export default class NestedSessions extends View {
     const program = stoppedAs(tab)?.program ?? lead?.program ?? {};
     const symbol = picked ? icon("check", 14).text_color(t.accent) : div().flex_none().opacity(vivid ? 1 : open ? 0.8 : 0.4).child(programIcon(program, t));
     const title = div().id(`name-${row}`).when(name.length > room, el => el.tooltip(name)).min_w(0).truncate()
-      .text_color(open || on ? t.foreground : t.muted).opacity(on || picked || loud || hovered || !open ? 1 : 0.92).when(loud, el => el.font_medium()).child(name);
+      .text_color(open || on ? t.foreground : t.muted).opacity(on || picked || loud || hovered || !open || status === "working" ? 1 : 0.75).when(loud, el => el.font_medium()).child(name);
     const small = text => div().flex_none().pr(4).text_size(11.5).text_color(open ? t.muted : t.dim).child(text);
     if (open) {
       const branch = this.branches[tab.id] ?? worktree;
@@ -605,16 +607,17 @@ export default class NestedSessions extends View {
       const edits = this.changes[tab.id];
       const word = list !== "waiting" && WORDS[status];
       const acting = hovered && !this.picking;
-      return base(v_flex()).h(50).mb(2).justify_center()
-        .child(h_flex().h(20).gap(6).items_center().child(title.flex_1())
-          .when(acting, el => el.child(h_flex().flex_none()
-            .child(button(t, `snooze-${row}`, "clock", shortcutTip("snooze", "Snooze"), () => snoozeMenu([tab.id])))
-            .child(button(t, `settle-${row}`, "archive", shortcutTip("settle", "Settle"), () => settle(tab.id)))))
-          .when(!acting && Boolean(program.agent && this.used[tab.id]), el => el.child(small(ago(this.used[tab.id])))))
+      const top = h_flex().h(20).gap(6).items_center().child(title.flex_1())
+        .when(acting, el => el.child(h_flex().flex_none()
+          .child(button(t, `snooze-${row}`, "clock", shortcutTip("snooze", "Snooze"), () => snoozeMenu([tab.id])))
+          .child(button(t, `settle-${row}`, "archive", shortcutTip("settle", "Settle"), () => settle(tab.id)))))
+        .when(!acting && Boolean(program.agent && this.used[tab.id]), el => el.child(small(ago(this.used[tab.id]))));
+      if (!place && !edits && !WORDS[status]) return base(v_flex()).h(28).mb(1).justify_center().child(top.pr(4).child(symbol));
+      return base(v_flex()).h(48).mb(1).justify_center().child(top)
         .child(h_flex().h(20).pr(4).gap(6).items_center()
           .when(Boolean(WORDS[status]), el => el.child(mark(status, t)))
           .when(Boolean(word), el => el.child(div().flex_none().text_size(11.5).text_color(t[status]).child(word)))
-          .when(Boolean(place), el => el.child(div().id(`branch-${row}`).when(place.length > (width - (word ? 125 : 55)) / 6.5, el => el.tooltip(place)).min_w(0).truncate().text_size(12).text_color(t.muted).child(place)))
+          .when(Boolean(place), el => el.child(div().id(`branch-${row}`).when(place.length > (width - (word ? 133 : 63)) / 6.5, el => el.tooltip(place)).min_w(0).truncate().text_size(12).text_color(t.muted).child(place)))
           .when(Boolean(edits), el => el.child(h_flex().id(`edits-${row}`).flex_none().gap(5).text_size(11.5).tooltip("Uncommitted changes")
             .when(edits?.added > 0, el => el.child(div().text_color(t.ansi2).child(`+${edits.added}`)))
             .when(edits?.removed > 0, el => el.child(div().text_color(t.ansi1).child(`-${edits.removed}`)))
@@ -666,9 +669,11 @@ export default class NestedSessions extends View {
       .child(v_flex().id("nested-list").flex_1().min_h(0).mt(8).px(8).pb(8).overflow_y_scrollbar().mode("hover")
         .children([{ name: null }, ...[...known, ...lost].filter(machine => !isFolded(machine))].flatMap(machine => [
           ...(machine.name ? [machineRow(machine)] : []),
-          ...near.filter(({ space }) => space.machine === machine.name).flatMap((group, i) => {
+          ...near.filter(({ space }) => space.machine === machine.name).flatMap(group => {
             const unfolded = !this.folded.has(group.space.id);
-            return [this.draggable(t, group, groups, [...(i ? [div().h(1).mx(8).mb(8).flex_none().bg(t.border).opacity(0.7)] : []), this.header(t, group, unfolded), ...visible(group).map(s => this.session(t, s, all)), div().h(8).flex_none()])];
+            return [this.draggable(t, group, groups, [
+              v_flex().p(4).flex_none().rounded(10).bg(t.background).child(this.header(t, group, unfolded)).children(visible(group).map(s => this.session(t, s, all))),
+              div().h(8).flex_none()])];
           })])))
       .when(snoozed.length > 0, el => el.child(v_flex().flex_none().max_h("30%").px(8).py(4).border_t(1).border_color(t.border)
         .child(h_flex().id("snoozed-toggle").h(28).px(6).gap(6).flex_none().items_center().rounded(7).text_size(12).text_color(t.muted)
