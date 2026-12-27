@@ -192,6 +192,8 @@ async function showBrowser(tab, space) {
   if (r.code !== 0) notify({ title: "Couldn't open the browser", body: r.stderr.trim().split("\n").pop(), level: "error" });
 }
 
+const openingBeside = new Set();
+
 async function toggleTerminal(tab, space) {
   const { lead, side, shown } = sideTerminal(tab);
   if (!lead) return;
@@ -203,9 +205,13 @@ async function toggleTerminal(tab, space) {
     run("pane.zoom", { pane: lead.pane });
     return run("pane.focus", { pane: side.pane });
   }
-  const folder = await workFolder(tab, space);
-  run("pane.focus", { pane: lead.pane });
-  run("terminal.open", { folder, place: "right", ...(!space.machine && { argv: shellFor(tab) }) });
+  if (openingBeside.has(tab.id)) return;
+  openingBeside.add(tab.id);
+  try {
+    const folder = await workFolder(tab, space);
+    run("pane.focus", { pane: lead.pane });
+    run("terminal.open", { folder, place: "right", ...(!space.machine && { argv: shellFor(tab) }) });
+  } finally { openingBeside.delete(tab.id); }
 }
 
 const askActions = {
@@ -318,11 +324,8 @@ export default class Corral extends View {
       cx.spawn(async () => {
         for (;;) {
           const name = await nextCommand();
-          try {
-            await command(name);
-          } catch (e) {
-            console.log(`corral: ${name} failed: ${e}`);
-          }
+          // Not awaited: a slow one would hold up every shortcut after it.
+          command(name).catch(e => console.log(`corral: ${name} failed: ${e}`));
         }
       });
     }
