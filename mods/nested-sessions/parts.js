@@ -21,7 +21,7 @@ export function ago(time) {
 const COLORS = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 
 /** A space's color, chosen and kept the way Herdr's own sidebar and picker do, so they agree. */
-function spaceColor(space) {
+export function spaceColor(space) {
   const kept = shared("space.colors") ?? {};
   let color = kept[space.id];
   if (!color) {

@@ -5,7 +5,7 @@ import { addPage, checkout, cwdOf, defaultsOf, doWaiting, folderOf, installedAge
 import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
 import { closeTab } from "./closing.js";
 import { closePalette, PaletteDialog } from "./palette.js";
-import { ago, badge, formatShortcut, icon, mark, programIcon, WORDS } from "./parts.js";
+import { ago, badge, formatShortcut, icon, mark, programIcon, spaceColor, WORDS } from "./parts.js";
 import { AddSpaceDialog } from "./add.js";
 import { askIn, Asks, isPrivate, setPrivate, shellFor } from "./ask.js";
 import { FindDialog } from "./find.js";
@@ -264,6 +264,8 @@ const button = (t, id, name, label, action) => h_flex().id(id).size(22).flex_non
   .on_mouse_down("left", stop).on_click((e, cx) => { cx.stop_propagation(); action(e); }).child(icon(name, 14));
 
 const COUNT_EVERY = 30_000;
+// How strongly a space's color shows on its panel: about 5%, as the alpha of a hex color.
+const TINT = "0d";
 // Branches named by addWorktree and by Claude's --worktree.
 const GENERATED = /^(session-(?=[a-z]*\d)[a-z0-9]{6,8}|worktree-[a-z]+-[a-z]+-[a-z]+)$/;
 
@@ -672,7 +674,8 @@ export default class NestedSessions extends View {
           ...near.filter(({ space }) => space.machine === machine.name).flatMap(group => {
             const unfolded = !this.folded.has(group.space.id);
             return [this.draggable(t, group, groups, [
-              v_flex().p(4).flex_none().rounded(10).bg(t.background).child(this.header(t, group, unfolded)).children(visible(group).map(s => this.session(t, s, all))),
+              v_flex().flex_none().rounded(10).bg(t.background).child(v_flex().p(4).rounded(10).bg(`${spaceColor(group.space)}${TINT}`)
+                .child(this.header(t, group, unfolded)).children(visible(group).map(s => this.session(t, s, all)))),
               div().h(8).flex_none()])];
           })])))
       .when(snoozed.length > 0, el => el.child(v_flex().flex_none().max_h("30%").px(8).py(4).border_t(1).border_color(t.border)
