@@ -27,6 +27,15 @@ export async function listWorktrees(folder, on) {
   });
 }
 
+/** What a worktree has that isn't committed: lines { added, removed } and `fresh` files, or null when nothing. */
+export async function uncommitted(path, on) {
+  const r = await exec("sh", ["-c", "git --no-optional-locks diff --shortstat HEAD && git ls-files --others --exclude-standard | wc -l"], { cwd: path, on, timeout: 20_000 });
+  if (r.code !== 0) return null;
+  const count = pattern => Number(pattern.exec(r.stdout)?.[1] ?? 0);
+  const found = { added: count(/(\d+) insertion/), removed: count(/(\d+) deletion/), fresh: count(/(\d+)\s*$/) };
+  return found.added || found.removed || found.fresh ? found : null;
+}
+
 /** The folder each of the user's programs is working in, or null when that can't be read. */
 async function foldersInUse(on) {
   const r = await exec("sh", ["-c", 'lsof -a -d cwd -u "$(id -un)" -Fcn 2>/dev/null'], { on, timeout: 20_000 }).catch(() => null);

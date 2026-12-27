@@ -14,7 +14,7 @@ import { resumeOpened, stop as stopSession, stoppedAs } from "./stop.js";
 import { openPorts, PortsCard } from "./ports.js";
 import { noteShown, Switcher, switchSession } from "./switcher.js";
 import { Footer, UsageCard } from "./usage-view.js";
-import { inspect, listWorktrees, worktreeOf } from "./worktrees.js";
+import { inspect, listWorktrees, uncommitted, worktreeOf } from "./worktrees.js";
 
 const URGENCY = ["blocked", "done", "working", "idle"];
 
@@ -260,6 +260,7 @@ const button = (t, id, name, label, action) => h_flex().id(id).size(22).flex_non
   .text_color(t.dim).hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer().tooltip(label)
   .on_mouse_down("left", stop).on_click((e, cx) => { cx.stop_propagation(); action(e); }).child(icon(name, 14));
 
+const COUNT_EVERY = 30_000;
 // Branches named by addWorktree and by Claude's --worktree.
 const GENERATED = /^(session-(?=[a-z]*\d)[a-z0-9]{6,8}|worktree-[a-z]+-[a-z]+-[a-z]+)$/;
 
@@ -305,6 +306,7 @@ export default class NestedSessions extends View {
     if (this.part !== "list") return;
     this.checkouts = {};
     this.branches = {};
+    this.changes = {};
     this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]"));
     this.used = JSON.parse(localStorage.getItem("used") ?? "{}");
     this.settledOpen = false;
@@ -368,7 +370,7 @@ export default class NestedSessions extends View {
     localStorage.setItem("used", JSON.stringify(used));
   }
 
-  /** The branch each open session is on, following Claude into its worktrees. */
+  /** The branch each open session is on, following Claude into its worktrees, or what is uncommitted when the branch says nothing. */
   lookUpBranches(cx) {
     if (this.lookingAtBranches) return;
     this.lookingAtBranches = true;
@@ -382,13 +384,27 @@ export default class NestedSessions extends View {
           if (!lists.has(key)) lists.set(key, listWorktrees(folder, on).catch(() => null));
           return lists.get(key);
         };
-        const found = await Promise.all(described.map(async (session, i) => {
-          const trees = session.cwd ? await treesAt(session.cwd, open[i].space.machine) : null;
-          return [open[i].tab.id, trees ? (worktreeOf(session, trees) ?? trees[0]).branch : null];
+        const edits = new Map();
+        const editsAt = (path, on) => {
+          const key = JSON.stringify([on, path]);
+          if (!edits.has(key)) edits.set(key, uncommitted(path, on).catch(() => null));
+          return edits.get(key);
+        };
+        const counting = Date.now() - (this.countedAt ?? 0) > COUNT_EVERY;
+        if (counting) this.countedAt = Date.now();
+        const branches = {}, changes = {};
+        await Promise.all(described.map(async (session, i) => {
+          const { tab, space } = open[i];
+          const trees = session.cwd ? await treesAt(session.cwd, space.machine) : null;
+          const tree = trees && (worktreeOf(session, trees) ?? trees[0]);
+          branches[tab.id] = tree?.branch ?? null;
+          if (!tree || tree.gone || (tree.branch && !GENERATED.test(tree.branch))) return;
+          changes[tab.id] = counting || !(tab.id in this.changes) ? await editsAt(tree.path, space.machine) : this.changes[tab.id];
         }));
-        const branches = Object.fromEntries(found);
-        if (JSON.stringify(branches) === JSON.stringify(this.branches)) return;
+        const same = (a, b) => open.every(({ tab: { id } }) => JSON.stringify(a[id]) === JSON.stringify(b[id]));
+        if (same(branches, this.branches) && same(changes, this.changes)) return;
         this.branches = branches;
+        this.changes = changes;
         cx.notify();
       } catch (e) {
         console.log(`nested-sessions: branches: ${e}`);
@@ -580,6 +596,7 @@ export default class NestedSessions extends View {
     if (open) {
       const branch = this.branches[tab.id] ?? worktree;
       const place = [group, GENERATED.test(branch) ? null : branch].filter(Boolean).join(" · ");
+      const edits = this.changes[tab.id];
       const word = list !== "waiting" && WORDS[status];
       const acting = hovered && !this.picking;
       return base(v_flex()).h(50).mb(2).justify_center()
@@ -591,7 +608,12 @@ export default class NestedSessions extends View {
         .child(h_flex().h(20).pr(4).gap(6).items_center()
           .when(Boolean(WORDS[status]), el => el.child(mark(status, t)))
           .when(Boolean(word), el => el.child(div().flex_none().text_size(11.5).text_color(t[status]).child(word)))
-          .child(div().id(`branch-${row}`).when(place.length > (width - (word ? 125 : 55)) / 6.5, el => el.tooltip(place)).flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(place))
+          .when(Boolean(place), el => el.child(div().id(`branch-${row}`).when(place.length > (width - (word ? 125 : 55)) / 6.5, el => el.tooltip(place)).min_w(0).truncate().text_size(12).text_color(t.muted).child(place)))
+          .when(Boolean(edits), el => el.child(h_flex().id(`edits-${row}`).flex_none().gap(5).text_size(11.5).tooltip("Uncommitted changes")
+            .when(edits?.added > 0, el => el.child(div().text_color(t.ansi2).child(`+${edits.added}`)))
+            .when(edits?.removed > 0, el => el.child(div().text_color(t.ansi1).child(`-${edits.removed}`)))
+            .when(edits?.fresh > 0, el => el.child(div().text_color(t.muted).child(`${edits.fresh} new file${edits.fresh === 1 ? "" : "s"}`)))))
+          .child(div().flex_1())
           .child(symbol));
     }
     return base(h_flex()).h(30).gap(8).items_center().child(symbol).child(title.flex_1())
