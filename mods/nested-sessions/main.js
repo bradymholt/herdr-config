@@ -260,6 +260,9 @@ const button = (t, id, name, label, action) => h_flex().id(id).size(22).flex_non
   .text_color(t.dim).hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer().tooltip(label)
   .on_mouse_down("left", stop).on_click((e, cx) => { cx.stop_propagation(); action(e); }).child(icon(name, 14));
 
+// Branches named by addWorktree and by Claude's --worktree.
+const GENERATED = /^(session-(?=[a-z]*\d)[a-z0-9]{6,8}|worktree-[a-z]+-[a-z]+-[a-z]+)$/;
+
 export default class NestedSessions extends View {
   init(_props, cx) {
     this.part = props()?.part ?? "list";
@@ -561,7 +564,8 @@ export default class NestedSessions extends View {
     const until = snoozedUntil(tab);
     const open = !tab.settled && !until;
     // What's left for the name, at about 6.5 px a letter.
-    const room = ((findNode(layout(), "sidebar")?.size?.px ?? 268) - (open ? 34 : 72 + (worktree ? 20 : 0) + (group ? 98 : 0))) / 6.5;
+    const width = findNode(layout(), "sidebar")?.size?.px ?? 268;
+    const room = (width - (open ? 86 : 72 + (worktree ? 20 : 0) + (group ? 98 : 0))) / 6.5;
     const vivid = on || hovered || status === "working" || status === "blocked";
     const base = el => el.id(`session-${row}`).pl(8).pr(4).flex_none().rounded(7).cursor_pointer()
       .when(on, el => el.bg(t.selected)).when(!on && picked, el => el.bg(t.hover)).when(!on, el => el.hover(s => s.bg(t.hover)))
@@ -573,17 +577,21 @@ export default class NestedSessions extends View {
       .text_color(open || on ? t.foreground : t.muted).opacity(on || picked || loud || hovered || !open ? 1 : 0.92).when(loud, el => el.font_medium()).child(name);
     const small = text => div().flex_none().pr(4).text_size(11.5).text_color(open ? t.muted : t.dim).child(text);
     if (open) {
-      const place = [group, this.branches[tab.id] ?? worktree ?? (tab.id in this.branches ? "No branch" : null)].filter(Boolean).join(" · ");
+      const branch = this.branches[tab.id] ?? worktree;
+      const place = [group, GENERATED.test(branch) ? null : branch].filter(Boolean).join(" · ");
+      const word = list !== "waiting" && WORDS[status];
+      const acting = hovered && !this.picking;
       return base(v_flex()).h(50).mb(2).justify_center()
-        .child(h_flex().h(20).pr(4).items_center().child(title.flex_1()))
-        .child(h_flex().h(20).gap(7).items_center().child(program)
-          .child(div().id(`branch-${row}`).when(place.length > room - 16, el => el.tooltip(place)).flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(place))
-          .when(hovered && !this.picking, el => el.child(h_flex().flex_none()
+        .child(h_flex().h(20).gap(6).items_center().child(title.flex_1())
+          .when(acting, el => el.child(h_flex().flex_none()
             .child(button(t, `snooze-${row}`, "clock", shortcutTip("snooze", "Snooze"), () => snoozeMenu([tab.id])))
             .child(button(t, `settle-${row}`, "archive", shortcutTip("settle", "Settle"), () => settle(tab.id)))))
-          .when((!hovered || this.picking) && Boolean(WORDS[status]), el => el.child(h_flex().flex_none().gap(6).pr(4).items_center()
-            .when(list !== "waiting", el => el.child(div().text_size(11.5).text_color(t[status]).child(WORDS[status]))).child(mark(status, t))))
-          .when((!hovered || this.picking) && !WORDS[status] && Boolean(this.used[tab.id]), el => el.child(small(ago(this.used[tab.id])))));
+          .when(!acting && Boolean(this.used[tab.id]), el => el.child(small(ago(this.used[tab.id])))))
+        .child(h_flex().h(20).pr(4).gap(6).items_center()
+          .when(Boolean(WORDS[status]), el => el.child(mark(status, t)))
+          .when(Boolean(word), el => el.child(div().flex_none().text_size(11.5).text_color(t[status]).child(word)))
+          .child(div().id(`branch-${row}`).when(place.length > (width - (word ? 125 : 55)) / 6.5, el => el.tooltip(place)).flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(place))
+          .child(program));
     }
     return base(h_flex()).h(30).gap(8).items_center().child(program).child(title.flex_1())
       .when(Boolean(worktree), el => el.child(icon("branch", 12).id(`worktree-${row}`).text_color(t.dim).tooltip(`Worktree: ${worktree}`)))
