@@ -568,9 +568,9 @@ export default class NestedSessions extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(space.id, cx); }).child(icon(open ? "chevron-down" : "chevron-right", 12).opacity(!open || hovered ? 1 : 0)))
       .child(div().flex_1())
       .when(!open && Boolean(status), el => el.child(mark(status, t)))
-      .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree && this.checkouts[space.id]?.repo ? " in its own worktree" : ""}`), e => e.modifiers.shift ? popup({ part: "menu", space: space.id }, 360) : newSession(space))))
+      .when(isPinned(space) && !hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().child(icon("pin", 12).text_color(t.dim))).child(div().size(22).flex_none()))
       .when(hovered, el => el.child(button(t, `space-pin-${space.id}`, isPinned(space) ? "pin-off" : "pin", isPinned(space) ? "Unpin" : "Pin", () => setPinned(space, !isPinned(space)))))
-      .when(isPinned(space) && !hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().child(icon("pin", 12).text_color(t.dim))));
+      .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree && this.checkouts[space.id]?.repo ? " in its own worktree" : ""}`), e => e.modifiers.shift ? popup({ part: "menu", space: space.id }, 360) : newSession(space))));
   }
 
   /** `list` tells apart rows for the same session: it can be under Needs you and its space at once. */
