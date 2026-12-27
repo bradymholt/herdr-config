@@ -709,7 +709,7 @@ export default class Corral extends View {
             return [this.draggable(t, group, groups, [
               v_flex().flex_none().rounded(10).bg(t.background).child(v_flex().p(4).rounded(10).bg(`${spaceColor(group.space)}${TINT}`)
                 .child(this.header(t, group, unfolded)).children(visible(group).flatMap(s => [this.session(t, s, all), ...helpersOf(s.tab, all).map(helper => helperRow(t, s.tab, helper)),
-                  ...forksOf(s.tab).map(fork => forkRow(t, s.space, fork, { hovered: this.hovered === `fork-${fork.short}`, onHover: this.hover(`fork-${fork.short}`) }))]))),
+                  ...forksOf(s.tab).map(fork => forkRow(t, s.space, fork, { program: leadOf(s.tab, all)?.program, hovered: this.hovered === `fork-${fork.short}`, onHover: this.hover(`fork-${fork.short}`) }))]))),
               div().h(8).flex_none()])];
           })])))
       .when(snoozed.length > 0, el => el.child(v_flex().flex_none().max_h("30%").px(8).py(4).border_t(1).border_color(t.border)

@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { appHome, exec, notify, panes, run, setShared, shared, spaces, terminals } from "herdr";
 import { closeTab } from "./closing.js";
-import { icon, mark, WORDS } from "./parts.js";
+import { icon, mark, programIcon, WORDS } from "./parts.js";
 import { stoppedAs } from "./stop.js";
 
 // Background forks by the session they came from: { [tab id]: [{ short, id, name, status, cwd }] }.
@@ -69,14 +69,14 @@ async function removeFork({ short, name }) {
 const SAID = { ...WORDS, failed: "Failed", stopped: "Stopped" };
 
 /** A fork under the session it came from. */
-export function forkRow(t, space, fork, { hovered, onHover }) {
+export function forkRow(t, space, fork, { program, hovered, onHover }) {
   const { short, name, status } = fork;
   const open = openForks().get(short), on = Boolean(open?.tab.active && open.space.active);
   const loud = status === "blocked";
   return h_flex().id(`fork-${short}`).h(26).ml(16).pl(8).pr(4).mb(1).gap(7).flex_none().items_center().rounded(6).cursor_pointer()
     .text_size(12).text_color(on || loud ? t.foreground : t.muted).when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover)))
     .on_hover(onHover).on_click(() => openFork(fork, space))
-    .child(icon("git-branch", 12).text_color(t.dim))
+    .child(div().flex_none().opacity(0.7).child(programIcon(program, t)))
     .child(div().id(`fork-name-${short}`).flex_1().min_w(0).truncate().tooltip(`Fork: ${name}`).child(name))
     .when(!hovered || status === "working", el => el.child(h_flex().flex_none().pr(4).gap(6).items_center().text_size(11.5).text_color(loud ? t.blocked : t.dim)
       .when(["working", "blocked"].includes(status), row => row.child(mark(status, t))).when(status !== "working" && Boolean(SAID[status]), row => row.child(SAID[status]))))
