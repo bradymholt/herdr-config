@@ -12,6 +12,7 @@ Then choose the `nested-sessions` layout in Herdr's settings. Anything `link` re
 - `mods/nested-toast`: Herdr's notifications, plus the one with a Run button. `toast.js` is an unmodified copy of Herdr's own, under its Apache 2.0 license
 - `layouts/nested-sessions.json`: the window layout that uses them
 - `keys.json`: shortcuts
+- `programs.json`: program icons
 
 ## Claude Code hooks
 
