@@ -2,6 +2,9 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { appHome, exec, notify, panes, run, setShared, shared, spaces, terminals } from "herdr";
 import { closeTab } from "./closing.js";
+import { isPage } from "./data.js";
+import { describe } from "./page.js";
+import { snoozedUntil } from "./snooze.js";
 import { icon, mark, programIcon, WORDS } from "./parts.js";
 import { stoppedAs } from "./stop.js";
 
@@ -10,10 +13,16 @@ const FORKS = "corral.forks";
 
 export const forksOf = tab => shared(FORKS)?.[tab.id] ?? [];
 
-/** Finds the forks of this computer's sessions. `sessions`: [{ tab, pid }] */
-export async function lookUpForks(sessions) {
-  const pids = Object.fromEntries(sessions.filter(s => s.pid).map(({ tab, pid }) => [tab, pid]));
-  const r = await exec("python3", [`${appHome()}/mods/corral/forks.py`, JSON.stringify(pids)]);
+/** Whether a session was put away while a fork of it still works or needs the person. It keeps its place until then. */
+export const isHeld = tab => Boolean(tab.settled || snoozedUntil(tab)) && forksOf(tab).some(fork => ["working", "blocked"].includes(fork.status));
+
+/** Finds the forks of this computer's sessions. `open`: [{ tab, pid }] for those not put away. */
+export async function lookUpForks(open) {
+  const away = spaces().filter(s => !s.machine).flatMap(s => s.tabs).filter(tab => !isPage(tab) && (tab.settled || snoozedUntil(tab)));
+  const stopped = away.filter(stoppedAs).map(tab => [tab.id, stoppedAs(tab).resume.map(r => r.command.match(/ --resume ([\da-f-]{36})/)?.[1]).find(Boolean)]);
+  const running = await describe(away.filter(tab => !stoppedAs(tab)).map(tab => ({ tab })));
+  const at = Object.fromEntries([...[...open, ...running].map(({ tab, pid }) => [tab, pid]), ...stopped].filter(([, at]) => at));
+  const r = await exec("python3", [`${appHome()}/mods/corral/forks.py`, JSON.stringify(at)]);
   if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop());
   const found = JSON.parse(r.stdout);
   if (JSON.stringify(found) !== JSON.stringify(shared(FORKS) ?? {})) setShared(FORKS, found);

@@ -14,7 +14,7 @@ import { resumeOpened, stop as stopSession, stoppedAs } from "./stop.js";
 import { openPorts, PortsCard } from "./ports.js";
 import { hasOwnTree, isFinished, lookUpPrs, prBadge, PrsCard, prWaits } from "./prs.js";
 import { helperRow, helpersOf } from "./helpers.js";
-import { forkRow, forksOf, lookUpForks, nestedIn } from "./forks.js";
+import { forkRow, forksOf, isHeld, lookUpForks, nestedIn } from "./forks.js";
 import { noteShown, Switcher, switchSession } from "./switcher.js";
 import { Footer, UsageCard } from "./usage-view.js";
 import { inspect, listWorktrees, uncommitted, worktreeOf } from "./worktrees.js";
@@ -360,7 +360,7 @@ export default class Corral extends View {
       this.settleQuiet();
       const old = this.groups().flatMap(({ space, sessions }) => {
         const limit = defaultsOf(space).closeAfter * 3_600_000;
-        return sessions.map(({ tab }) => tab).filter(tab => limit && tab.settled && tab.settled_at && Date.now() - tab.settled_at > limit);
+        return sessions.map(({ tab }) => tab).filter(tab => limit && tab.settled && !isHeld(tab) && tab.settled_at && Date.now() - tab.settled_at > limit);
       });
       const removing = new Set(this.groups().filter(({ space }) => defaultsOf(space).removeTrees).flatMap(({ sessions }) => sessions.map(({ tab }) => tab.id)));
       if (old.length) this.closeAll(old.map(tab => tab.id), cx, { removing });
@@ -588,7 +588,8 @@ export default class Corral extends View {
     const hovered = this.hovered === `space-${space.id}`;
     const on = space.active && space.tabs.some(tab => tab.active && isPage(tab));
     const active = sessions.filter(({ tab }) => !tab.settled && !snoozedUntil(tab)), count = active.filter(({ tab }) => !this.nested.has(tab.id)).length;
-    const all = panes(), status = URGENCY.find(s => s !== "idle" && active.some(({ tab }) => statusOf(tab, all) === s || (s !== "done" && forksOf(tab).some(fork => fork.status === s))));
+    const all = panes(), status = URGENCY.find(s => s !== "idle" && active.some(({ tab }) => statusOf(tab, all) === s)
+      || (s !== "done" && sessions.some(({ tab }) => (active.some(a => a.tab === tab) || isHeld(tab)) && forksOf(tab).some(fork => fork.status === s))));
     return h_flex().id(`space-${space.id}`).h(30).pl(8).pr(4).gap(8).flex_none().items_center().rounded(7)
       .when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover))).cursor_pointer().tooltip(tilde(folderOf(space)) ?? "No folder chosen yet")
       .on_mouse_down("left", () => { this.dragging = space.id; })
@@ -665,6 +666,7 @@ export default class Corral extends View {
       .when(Boolean(group), el => el.child(div().max_w(90).truncate().text_size(11).text_color(t.dim).child(group)))
       .when(hovered && Boolean(until), el => el.child(button(t, `wake-${row}`, "x", "End snooze", () => wake([tab.id]))))
       .when(!hovered && Boolean(until), el => el.child(small(snoozeLabel(tab))))
+      .when(!hovered && tab.settled && list === "space", el => el.child(small("Settled")))
       .when(hovered && tab.settled, el => el.child(button(t, `close-${row}`, "x", "Close", () => close(tab.id))))
       .when(!hovered && Boolean(WORDS[status]), el => el.child(h_flex().flex_none().pr(4).items_center().child(mark(status, t))));
   }
@@ -676,12 +678,12 @@ export default class Corral extends View {
     const near = groups.filter(({ space }) => !away(space));
     const sessions = near.flatMap(p => p.sessions.map(s => ({ ...s, group: spaceName(p.space) })));
     const waiting = sessions.filter(s => s.tab.status === "blocked" && !snoozedUntil(s.tab)).sort((a, b) => (a.tab.changed_at ?? 0) - (b.tab.changed_at ?? 0));
-    const settled = sessions.filter(s => s.tab.settled)
+    const settled = sessions.filter(s => s.tab.settled && !isHeld(s.tab))
       .sort((a, b) => (b.tab.settled_at ?? 0) - (a.tab.settled_at ?? 0));
-    const snoozed = sessions.filter(s => snoozedUntil(s.tab)).sort((a, b) => snoozedUntil(a.tab) - snoozedUntil(b.tab));
+    const snoozed = sessions.filter(s => snoozedUntil(s.tab) && !isHeld(s.tab)).sort((a, b) => snoozedUntil(a.tab) - snoozedUntil(b.tab));
     const open = sessions.filter(s => !s.tab.settled && !snoozedUntil(s.tab));
-    this.nested = nestedIn(open.map(({ tab }) => tab));
-    const visible = group => group.sessions.filter(({ tab, space }) => !tab.settled && !snoozedUntil(tab) && (this.folded.has(group.space.id) ? tab.active && space.active : !this.nested.has(tab.id)));
+    this.nested = nestedIn(sessions.map(({ tab }) => tab).filter(tab => isHeld(tab) || (!tab.settled && !snoozedUntil(tab))));
+    const visible = group => group.sessions.filter(({ tab, space }) => (isHeld(tab) || (!tab.settled && !snoozedUntil(tab))) && (this.folded.has(group.space.id) ? tab.active && space.active : !this.nested.has(tab.id)));
     this.order = near.flatMap(visible).map(({ tab }) => tab.id);
     this.anchor ??= this.order.find(id => open.some(({ tab, space }) => tab.id === id && tab.active && space.active));
     const picked = [...new Set([...waiting.map(({ tab }) => tab.id), ...this.order])].filter(id => this.picked.has(id));
@@ -709,7 +711,7 @@ export default class Corral extends View {
             return [this.draggable(t, group, groups, [
               v_flex().flex_none().rounded(10).bg(t.background).child(v_flex().p(4).rounded(10).bg(`${spaceColor(group.space)}${TINT}`)
                 .child(this.header(t, group, unfolded)).children(visible(group).flatMap(s => [this.session(t, s, all), ...helpersOf(s.tab, all).map(helper => helperRow(t, s.tab, helper)),
-                  ...forksOf(s.tab).map(fork => forkRow(t, s.space, fork, { program: leadOf(s.tab, all)?.program, hovered: this.hovered === `fork-${fork.short}`, onHover: this.hover(`fork-${fork.short}`) }))]))),
+                  ...forksOf(s.tab).map(fork => forkRow(t, s.space, fork, { program: (stoppedAs(s.tab) ?? leadOf(s.tab, all))?.program, hovered: this.hovered === `fork-${fork.short}`, onHover: this.hover(`fork-${fork.short}`) }))]))),
               div().h(8).flex_none()])];
           })])))
       .when(snoozed.length > 0, el => el.child(v_flex().flex_none().max_h("30%").px(8).py(4).border_t(1).border_color(t.border)
