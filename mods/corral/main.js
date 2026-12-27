@@ -13,6 +13,7 @@ import { awaitsPr, checkSnoozed, setSnoozed, snoozedUntil, snoozeLabel, snoozeTi
 import { resumeOpened, stop as stopSession, stoppedAs } from "./stop.js";
 import { openPorts, PortsCard } from "./ports.js";
 import { hasOwnTree, isFinished, lookUpPrs, prBadge, PrsCard, prWaits } from "./prs.js";
+import { helperRow, helpersOf } from "./helpers.js";
 import { noteShown, Switcher, switchSession } from "./switcher.js";
 import { Footer, UsageCard } from "./usage-view.js";
 import { inspect, listWorktrees, uncommitted, worktreeOf } from "./worktrees.js";
@@ -703,7 +704,7 @@ export default class Corral extends View {
             const unfolded = !this.folded.has(group.space.id);
             return [this.draggable(t, group, groups, [
               v_flex().flex_none().rounded(10).bg(t.background).child(v_flex().p(4).rounded(10).bg(`${spaceColor(group.space)}${TINT}`)
-                .child(this.header(t, group, unfolded)).children(visible(group).map(s => this.session(t, s, all)))),
+                .child(this.header(t, group, unfolded)).children(visible(group).flatMap(s => [this.session(t, s, all), ...helpersOf(s.tab, all).map(helper => helperRow(t, s.tab, helper))]))),
               div().h(8).flex_none()])];
           })])))
       .when(snoozed.length > 0, el => el.child(v_flex().flex_none().max_h("30%").px(8).py(4).border_t(1).border_color(t.border)
