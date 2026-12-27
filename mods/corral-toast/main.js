@@ -1,20 +1,20 @@
-// Herdr's notifications, plus the one that nested-sessions posts when Claude asks for a command to be run.
+// Herdr's notifications, plus the one that corral posts when Claude asks for a command to be run.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, props, shared, theme } from "herdr";
 import Toast from "./toast.js";
 
-const asks = globalThis[Symbol.for("nested-sessions.asks")] ??= { shown: new Map(), answers: [] };
+const asks = globalThis[Symbol.for("corral.asks")] ??= { shown: new Map(), answers: [] };
 
-export default class NestedToast extends Toast {
+export default class CorralToast extends Toast {
   init(p, cx) {
     super.init?.(p, cx);
     const { name, args } = props()?.action ?? {};
-    if (name !== "nested-sessions.ask") return;
+    if (name !== "corral.ask") return;
     this.ask = args;
     asks.shown.set(args.id, Date.now());
     cx.timer.every(250, () => {
-      if (shared("nested-sessions.asks")?.[args.tab]?.id === args.id) asks.shown.set(args.id, Date.now());
+      if (shared("corral.asks")?.[args.tab]?.id === args.id) asks.shown.set(args.id, Date.now());
       else closeOverlay(props().overlay);
     });
   }

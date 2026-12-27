@@ -1,7 +1,7 @@
 import { exec } from "herdr";
 
 const CLAUDE = ["claude", "-p", "/usage", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", ""];
-const hello = { id: 1, method: "initialize", params: { clientInfo: { name: "nested-sessions", version: "1" } } };
+const hello = { id: 1, method: "initialize", params: { clientInfo: { name: "corral", version: "1" } } };
 const CODEX = [hello, { method: "initialized" }, { id: 2, method: "account/rateLimits/read" }].map(m => JSON.stringify(m));
 
 const until = (time, now = new Date()) => {

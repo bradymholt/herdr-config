@@ -22,10 +22,10 @@ const stop = (_e, cx) => cx.stop_propagation();
 const machineKey = name => `machine:${name}`;
 const otherMachines = () => machines().filter(m => m.name);
 const addSpace = machine => machine
-  ? openOverlay({ mod: "nested-sessions", kind: "dialog", width: 520, height: 408, props: { part: "add", machine } })
+  ? openOverlay({ mod: "corral", kind: "dialog", width: 520, height: 408, props: { part: "add", machine } })
   : newSpace();
 
-const popup = (props, height) => openOverlay({ mod: "nested-sessions", kind: "popup", width: 220, height, props });
+const popup = (props, height) => openOverlay({ mod: "corral", kind: "popup", width: 220, height, props });
 
 function findNode(node, id) {
   if (node?.id === id) return node;
@@ -41,7 +41,7 @@ function settle(...ids) {
   const going = new Set(ids);
   const all = spaces();
   for (const tab of all.flatMap(s => s.tabs)) if (going.has(tab.id))
-    stopSession(tab.id, sessionName(tab, leadOf(tab, panes()))).catch(e => console.log(`nested-sessions: couldn't stop ${tab.id}: ${e}`));
+    stopSession(tab.id, sessionName(tab, leadOf(tab, panes()))).catch(e => console.log(`corral: couldn't stop ${tab.id}: ${e}`));
   const home = all.find(s => s.active);
   const shown = home?.tabs.find(tab => tab.active && going.has(tab.id));
   // The shown one goes last, so Herdr can't move on to another that is about to go.
@@ -132,7 +132,7 @@ async function closeSettled(ids, removing = new Set()) {
     run("tab.close", { id, confirmed: true });
     if (remove) {
       const error = await removeOnceFree(own.tree.path, own.main, space.machine).catch(e => String(e));
-      if (error) console.log(`nested-sessions: kept ${own.tree.path}: ${error}`);
+      if (error) console.log(`corral: kept ${own.tree.path}: ${error}`);
     }
   }
   return kept;
@@ -148,7 +148,7 @@ async function close(id) {
   const trees = folder ? await listWorktrees(folder, space.machine).catch(() => null) : null;
   const tree = trees && worktreeOf(session, trees);
   if (!tree) return closeTab(id);
-  openOverlay({ mod: "nested-sessions", kind: "dialog", width: 460,
+  openOverlay({ mod: "corral", kind: "dialog", width: 460,
     props: { part: "close", tab: id, name: session.name, tree, main: trees[0].path, machine: space.machine } });
 }
 
@@ -171,7 +171,7 @@ function sideTerminal(tab) {
 /** Brings the shared browser to the front, at this session's tab. */
 async function showBrowser(tab, space) {
   if (space.machine) return notify({ title: "The browser only works with sessions on this computer", level: "info" });
-  const r = await exec("python3", [`${appHome()}/mods/nested-sessions/browser.py`, "button", tab.id], { timeout: 30_000 }).catch(e => ({ code: 1, stderr: String(e) }));
+  const r = await exec("python3", [`${appHome()}/mods/corral/browser.py`, "button", tab.id], { timeout: 30_000 }).catch(e => ({ code: 1, stderr: String(e) }));
   if (r.code !== 0) notify({ title: "Couldn't open the browser", body: r.stderr.trim().split("\n").pop(), level: "error" });
 }
 
@@ -208,7 +208,7 @@ const askActions = {
 };
 
 function shortcutOf(name) {
-  const bound = keys().find(k => k.section === "layout:nested-sessions" && k.action === `nested-sessions.${name}`);
+  const bound = keys().find(k => k.section === "layout:corral" && k.action === `corral.${name}`);
   return bound ? formatShortcut(bound.keys, window()?.platform === "macos") : null;
 }
 
@@ -247,9 +247,9 @@ async function command(name) {
   }
   if (name === "later") return doWaiting();
   if (name === "switch" || name === "switch-back") return switchSession(name === "switch" ? 1 : -1);
-  if (name === "palette") return closePalette() || openOverlay({ mod: "nested-sessions", kind: "dialog", width: 680, height: 478, props: { part: "palette" } });
-  if (name === "add") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 220, props: { part: "menu", machines: true } });
-  if (name === "find") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 680, height: 478, props: { part: "find" } });
+  if (name === "palette") return closePalette() || openOverlay({ mod: "corral", kind: "dialog", width: 680, height: 478, props: { part: "palette" } });
+  if (name === "add") return openOverlay({ mod: "corral", kind: "dialog", width: 220, props: { part: "menu", machines: true } });
+  if (name === "find") return openOverlay({ mod: "corral", kind: "dialog", width: 680, height: 478, props: { part: "find" } });
   if (name === "ports") return openPorts("dialog");
   const space = spaces().find(s => s.active);
   const tab = space?.tabs.find(tab => tab.active);
@@ -258,7 +258,7 @@ async function command(name) {
   if (name === "terminal") return toggleTerminal(tab, space);
   if (name === "browser") return showBrowser(tab, space);
   if (name === "settle") return settle(tab.id);
-  if (name === "snooze") return openOverlay({ mod: "nested-sessions", kind: "dialog", width: 220, props: { part: "menu", snooze: [tab.id] } });
+  if (name === "snooze") return openOverlay({ mod: "corral", kind: "dialog", width: 220, props: { part: "menu", snooze: [tab.id] } });
 }
 
 const snoozeMenu = ids => popup({ part: "menu", snooze: ids }, 145);
@@ -273,7 +273,7 @@ const TINT = "0d";
 // Branches named by addWorktree and by Claude's --worktree.
 const GENERATED = /^(session-(?=[a-z]*\d)[a-z0-9]{6,8}|worktree-[a-z]+-[a-z]+-[a-z]+)$/;
 
-export default class NestedSessions extends View {
+export default class Corral extends View {
   init(_props, cx) {
     this.part = props()?.part ?? "list";
     if (this.part === "menu") {
@@ -298,7 +298,7 @@ export default class NestedSessions extends View {
           try {
             await command(name);
           } catch (e) {
-            console.log(`nested-sessions: ${name} failed: ${e}`);
+            console.log(`corral: ${name} failed: ${e}`);
           }
         }
       });
@@ -415,7 +415,7 @@ export default class NestedSessions extends View {
         this.changes = changes;
         cx.notify();
       } catch (e) {
-        console.log(`nested-sessions: branches: ${e}`);
+        console.log(`corral: branches: ${e}`);
       } finally { this.lookingAtBranches = false; }
     });
   }
@@ -661,7 +661,7 @@ export default class NestedSessions extends View {
     if (!checking()) setAgentOrder(open.flatMap(({ tab }) => agents().filter(a => a.tab === tab.id).map(a => a.address)));
     return v_flex().size_full().min_h(0).text_size(13)
       .child(this.picking ? this.pickedBar(t, picked) : h_flex().h(28).ml(8).mr(12).mt(2).gap(6).flex_none().items_center()
-        .child(h_flex().h(28).flex_1().min_w(0).px(9).gap(8).items_center().rounded(7).id("nested-search").bg(t.hover).text_color(t.dim)
+        .child(h_flex().h(28).flex_1().min_w(0).px(9).gap(8).items_center().rounded(7).id("corral-search").bg(t.hover).text_color(t.dim)
           .hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer().on_click(() => { command("palette"); })
           .child(icon("search", 14)).child(div().min_w(0).truncate().flex_1().text_size(12.5).child("Search or run"))
           .when(Boolean(shortcutOf("palette")), el => el.child(div().flex_none().text_size(11.5).child(shortcutOf("palette")))))
@@ -670,7 +670,7 @@ export default class NestedSessions extends View {
         .child(h_flex().h(30).px(8).flex_none().items_center().text_size(11.5).font_medium().text_color(t.blocked).child("Needs you"))
         .child(v_flex().id("waiting-list").min_h(0).overflow_y_scrollbar().mode("hover")
           .children(waiting.map(s => this.session(t, s, all, "waiting"))))))
-      .child(v_flex().id("nested-list").flex_1().min_h(0).mt(8).px(8).pb(8).overflow_y_scrollbar().mode("hover")
+      .child(v_flex().id("corral-list").flex_1().min_h(0).mt(8).px(8).pb(8).overflow_y_scrollbar().mode("hover")
         .children([{ name: null }, ...[...known, ...lost].filter(machine => !isFolded(machine))].flatMap(machine => [
           ...(machine.name ? [machineRow(machine)] : []),
           ...near.filter(({ space }) => space.machine === machine.name).flatMap(group => {
@@ -715,7 +715,7 @@ export default class NestedSessions extends View {
       .tooltip(shortcutTip(id, label)).on_mouse_down("left", stop).on_click(action).child(svg(path).size(14)).child(label);
     const session = tab && !isPage(tab);
     const panelButton = (id, label, path) => toggle(id, label, path, panelShown(id), () => togglePanel(id));
-    return h_flex().id("nested-top").size_full().pl(lights).pr(12).gap(8).items_center()
+    return h_flex().id("corral-top").size_full().pl(lights).pr(12).gap(8).items_center()
       .when(Boolean(sidebar?.hidden), el => el.child(button(t, "sidebar-show", "sidebar", "Show sidebar", () => run("layout.show", { id: "sidebar" }))))
       .child(h_flex().flex_1().min_w(0).gap(7).items_center().text_size(13)
         .when(Boolean(space), el => el.child(div().flex_none().max_w(200).truncate().text_color(t.dim).child(spaceName(space))))
@@ -726,10 +726,10 @@ export default class NestedSessions extends View {
           .text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", stop)
           .tooltip(isPrivate(tab) ? "Private: Claude isn't told what you run here" : "Claude can see what you run here. Click to make it private")
           .on_click(() => { setPrivate(tab, !isPrivate(tab)).catch(e => notify({ title: "Couldn't change that", body: String(e), level: "error" })); })
-          .child(svg(`mods/nested-sessions/${isPrivate(tab) ? "eye-off" : "eye"}.svg`).size(14)))))
+          .child(svg(`mods/corral/${isPrivate(tab) ? "eye-off" : "eye"}.svg`).size(14)))))
       .child(panelButton("files", "Files", "mods/files/file.svg"))
       .child(panelButton("changes", "Changes", "mods/changes/changes.svg"))
-      .when(Boolean(session) && !space.machine, el => el.child(toggle("browser", "Browser", "mods/nested-sessions/globe.svg", false, () => { showBrowser(tab, space); })));
+      .when(Boolean(session) && !space.machine, el => el.child(toggle("browser", "Browser", "mods/corral/globe.svg", false, () => { showBrowser(tab, space); })));
   }
 
   items() {
@@ -778,7 +778,7 @@ export default class NestedSessions extends View {
 
   menu(t) {
     const items = this.items();
-    return v_flex().id("nested-menu").track_focus(this.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
+    return v_flex().id("corral-menu").track_focus(this.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .on_key_down((e, cx) => {
         if (e.key === "escape") closeOverlay(props().overlay);
         else if (e.key === "enter") this.choose(items[this.at]);
@@ -798,7 +798,7 @@ export default class NestedSessions extends View {
     catch (e) {
       // Herdr would go on showing the last good frame without a word.
       if (checking()) throw e;
-      console.log(`nested-sessions: ${this.part}: ${e}\n${e.stack}`);
+      console.log(`corral: ${this.part}: ${e}\n${e.stack}`);
       return div().size_full().p(12).bg(t.background).text_size(12).text_color(t.blocked).child(`Couldn't draw this: ${e.message ?? e}`);
     }
   }

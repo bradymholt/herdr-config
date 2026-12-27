@@ -5,7 +5,7 @@ import { checkout, cwdOf, folderOf, spaceName } from "./data.js";
 import { badge } from "./parts.js";
 
 // What this computer's spaces have listening: [{ space, port, name, pids, worktree }].
-const PORTS = "nested-sessions.ports";
+const PORTS = "corral.ports";
 const HEAD = 40, GROUP = 30, ROW = 34, MOST = 440;
 
 export const ports = () => shared(PORTS) ?? [];
@@ -58,7 +58,7 @@ const groups = () => spaces().map(space => ({ space, ports: ports().filter(p => 
 
 export function openPorts(kind) {
   const body = groups().reduce((h, g) => h + GROUP + g.ports.length * ROW, 0) || ROW;
-  openOverlay({ mod: "nested-sessions", kind, width: 320, height: HEAD + Math.min(body, MOST) + 10, props: { part: "ports" } });
+  openOverlay({ mod: "corral", kind, width: 320, height: HEAD + Math.min(body, MOST) + 10, props: { part: "ports" } });
 }
 
 async function stop({ port, name, pids }) {
@@ -83,7 +83,7 @@ export class PortsCard {
     return h_flex().id(`port-${id}`).h(ROW).pl(10).pr(6).gap(10).flex_none().items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => open(cx))
       .child(div().w(46).flex_none().font_medium().child(String(port.port)))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child([port.name, port.worktree].filter(Boolean).join(" · ")))
-      .child(h_flex().flex_none().child(button("open", "mods/nested-sessions/globe.svg", "Open in your browser", open))
+      .child(h_flex().flex_none().child(button("open", "mods/corral/globe.svg", "Open in your browser", open))
         .child(button("stop", "mods/workspace-chrome/x.svg", `Stop ${port.name}`, () => { stop(port); })));
   }
 

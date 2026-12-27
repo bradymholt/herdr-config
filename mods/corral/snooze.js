@@ -2,7 +2,7 @@ import { notify, panes, setShared, shared, spaces } from "herdr";
 import { leadOf, sessionName } from "./data.js";
 
 // { [tab id]: { until, since } }
-const SNOOZED = "nested-sessions.snoozed";
+const SNOOZED = "corral.snoozed";
 const HOUR = 3_600_000;
 
 export const snoozedUntil = tab => tab.settled ? null : shared(SNOOZED)?.[tab.id]?.until ?? null;

@@ -1,12 +1,12 @@
 import { stoppedAs } from "./stop.js";
 import { appHome, exec, home, knownAgents, notify, panes, pickFolder, readTextFile, run, setShared, shared, spaces, terminals } from "herdr";
 
-const waiting = globalThis[Symbol.for("nested-sessions.later")] ??= [];
+const waiting = globalThis[Symbol.for("corral.later")] ??= [];
 
 /** Does something once a menu or window has closed. Closing one cancels what it has started, so the top bar does it instead. */
 export function later(action) {
   waiting.push(action);
-  run("nested-sessions.later");
+  run("corral.later");
 }
 
 /** Does what `later` was given. */
@@ -15,7 +15,7 @@ export function doWaiting() {
     Promise.resolve().then(action).catch(e => notify({ title: "That didn't work", body: String(e.message ?? e), level: "error" }));
 }
 
-const FOLDERS = "nested-sessions.folders";
+const FOLDERS = "corral.folders";
 
 export const folderOf = space => shared(FOLDERS)?.[space.id] ?? null;
 export const setFolder = (space, folder) => setShared(FOLDERS, { ...shared(FOLDERS), [space.id]: folder });
@@ -27,7 +27,7 @@ export const spaceName = space => space.named ? space.name : folderOf(space)?.sp
 /** A tab that shows the space's own page instead of a session. */
 export const isPage = tab => {
   const mine = panes().filter(p => p.tab === tab.id);
-  return mine.length > 0 && mine.every(p => p.mod === "nested-sessions");
+  return mine.length > 0 && mine.every(p => p.mod === "corral");
 };
 
 export function cwdOf(space, all = panes()) {
@@ -43,7 +43,7 @@ export async function checkout(cwd, on) {
   return { top, repo, linked: repo !== `${top}/.git` };
 }
 
-const DEFAULTS = "nested-sessions.defaults";
+const DEFAULTS = "corral.defaults";
 const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"] };
 // Herdr lists these too. Antigravity's CLI replaced Gemini's.
 const NOT_OFFERED = ["gemini", "amp"];
@@ -145,7 +145,7 @@ export async function pickSpaceFolder(space) {
 }
 
 export const addPage = (space, focus = true) =>
-  run("tab.new", { space: space.id, name: "Overview", mod: "nested-sessions", props: { part: "page", space: space.id }, focus });
+  run("tab.new", { space: space.id, name: "Overview", mod: "corral", props: { part: "page", space: space.id }, focus });
 
 /** Opens a space's page when only one tab is left, since Herdr closes a space with its last tab. One made for a worktree may go. */
 export async function keepSpace(space) {

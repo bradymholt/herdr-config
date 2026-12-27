@@ -10,21 +10,21 @@ const ROW = 34, LIST = 416, MOST_COMMANDS = 8, MOST_SESSIONS = 3;
 
 // [title, icon, command, args, other words to find it by, only with a session on screen]
 const COMMANDS = [
-  ["New session", "plus", "nested-sessions.new", {}, "start claude agent"],
-  ["Settle this session", "archive", "nested-sessions.settle", {}, "archive stop done put away", true],
-  ["Snooze this session…", "clock", "nested-sessions.snooze", {}, "later hide", true],
+  ["New session", "plus", "corral.new", {}, "start claude agent"],
+  ["Settle this session", "archive", "corral.settle", {}, "archive stop done put away", true],
+  ["Snooze this session…", "clock", "corral.snooze", {}, "later hide", true],
   ["Rename this session", "square-pen", "tab.rename", {}, "title name", true],
-  ["Close this session", "x", "nested-sessions.close", {}, "delete remove end", true],
-  ["Show or hide terminal", "terminal", "nested-sessions.terminal", {}, "toggle shell console", true],
-  ["Show or hide files", "folder", "nested-sessions.files", {}, "toggle explorer browse"],
-  ["Show or hide changes", "git-compare", "nested-sessions.changes", {}, "toggle git diff"],
-  ["Open browser", "monitor", "nested-sessions.browser", {}, "chrome web page site", true],
+  ["Close this session", "x", "corral.close", {}, "delete remove end", true],
+  ["Show or hide terminal", "terminal", "corral.terminal", {}, "toggle shell console", true],
+  ["Show or hide files", "folder", "corral.files", {}, "toggle explorer browse"],
+  ["Show or hide changes", "git-compare", "corral.changes", {}, "toggle git diff"],
+  ["Open browser", "monitor", "corral.browser", {}, "chrome web page site", true],
   ["Show or hide sidebar", "sidebar", "layout.toggle", { id: "sidebar" }, "toggle"],
-  ["Search past conversations", "search", "nested-sessions.find", {}, "find history resume"],
-  ["Show ports", "monitor", "nested-sessions.ports", {}, "localhost dev server listening stop kill"],
+  ["Search past conversations", "search", "corral.find", {}, "find history resume"],
+  ["Show ports", "monitor", "corral.ports", {}, "localhost dev server listening stop kill"],
   ["Search in terminal", "search", "terminal.search", {}, "find", true],
   ["New terminal", "terminal", "tab.new", {}, "shell console"],
-  ["Add a space or machine…", "folder-plus", "nested-sessions.add", {}, "new folder project repo ssh"],
+  ["Add a space or machine…", "folder-plus", "corral.add", {}, "new folder project repo ssh"],
   ["Rename this space", "square-pen", "space.rename", {}, "folder project name"],
   ["Next agent", "chevron-right", "agent.next", {}, "switch session"],
   ["Previous agent", "chevron-left", "agent.prev", {}, "switch session"],
@@ -51,7 +51,7 @@ export function fit(query, title, words = "") {
 }
 
 // Shared by the mod's copies: the palette on screen, so its shortcut can close it too.
-const shown = globalThis[Symbol.for("nested-sessions.palette")] ??= { id: null, at: 0 };
+const shown = globalThis[Symbol.for("corral.palette")] ??= { id: null, at: 0 };
 
 /** Closes the palette if it is open. */
 export function closePalette() {
@@ -79,7 +79,7 @@ export class PaletteDialog {
     const query = this.input.value().trim();
     const known = new Set(commands().map(c => c.name));
     const all = spaces(), here = all.find(s => s.active)?.tabs.find(tab => tab.active);
-    const usable = COMMANDS.filter(c => (c.name.startsWith("nested-sessions.") || known.has(c.name)) && (!c.session || (here && !isPage(here))));
+    const usable = COMMANDS.filter(c => (c.name.startsWith("corral.") || known.has(c.name)) && (!c.session || (here && !isPage(here))));
     const age = c => { const at = this.recent.indexOf(c.title); return at < 0 ? 99 : at; };
     if (!query) return usable.sort((a, b) => age(a) - age(b)).map(command => ({ command }));
     const best = (rows, most) => rows.filter(row => row.score !== null).sort((a, b) => a.score - b.score || a.age - b.age).slice(0, most);
@@ -108,7 +108,7 @@ export class PaletteDialog {
 
   shortcut({ name, args }) {
     const [value] = Object.values(args), action = value ? `${name}:${value}` : name;
-    const bound = keys().find(k => ["layout:nested-sessions", "global", "terminal"].includes(k.section) && k.action === action);
+    const bound = keys().find(k => ["layout:corral", "global", "terminal"].includes(k.section) && k.action === action);
     return bound ? formatShortcut(bound.keys, window()?.platform === "macos") : null;
   }
 

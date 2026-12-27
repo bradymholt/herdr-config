@@ -3,7 +3,7 @@
 set -e
 repo=$(cd "$(dirname "$0")" && pwd)
 app=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
-for item in mods/nested-sessions mods/nested-toast layouts/nested-sessions.json keys.json programs.json; do
+for item in mods/corral mods/corral-toast layouts/corral.json keys.json programs.json; do
   if [ -e "$app/$item" ] && [ ! -L "$app/$item" ]; then
     mkdir -p "$app/replaced"
     mv "$app/$item" "$app/replaced/$(basename "$item").$(date +%Y%m%d-%H%M%S)"

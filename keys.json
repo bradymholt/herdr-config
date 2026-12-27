@@ -59,19 +59,19 @@
     "ctrl-8": "space.select:8",
     "ctrl-9": "space.select:9"
   },
-  "layout:nested-sessions": {
-    "ctrl-tab": "nested-sessions.switch",
-    "ctrl-shift-tab": "nested-sessions.switch-back",
-    "cmd-k": "nested-sessions.palette",
-    "cmd-shift-b": "nested-sessions.browser",
-    "cmd-n": "nested-sessions.new",
-    "cmd-w": "nested-sessions.close",
-    "cmd-j": "nested-sessions.terminal",
-    "cmd-e": "nested-sessions.settle",
-    "cmd-s": "nested-sessions.snooze",
-    "cmd-shift-f": "nested-sessions.find",
-    "cmd-shift-e": "nested-sessions.files",
-    "cmd-shift-g": "nested-sessions.changes"
+  "layout:corral": {
+    "ctrl-tab": "corral.switch",
+    "ctrl-shift-tab": "corral.switch-back",
+    "cmd-k": "corral.palette",
+    "cmd-shift-b": "corral.browser",
+    "cmd-n": "corral.new",
+    "cmd-w": "corral.close",
+    "cmd-j": "corral.terminal",
+    "cmd-e": "corral.settle",
+    "cmd-s": "corral.snooze",
+    "cmd-shift-f": "corral.find",
+    "cmd-shift-e": "corral.files",
+    "cmd-shift-g": "corral.changes"
   },
   "terminal": {
     "cmd-f": "terminal.search",

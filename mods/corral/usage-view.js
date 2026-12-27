@@ -7,8 +7,8 @@ import { readUsage } from "./usage.js";
 
 const EVERY = 600_000;
 const CARD_HEIGHT = 620;
-const USAGE = "nested-sessions.usage";
-const ASKED = "nested-sessions.usage-asked";
+const USAGE = "corral.usage";
+const ASKED = "corral.usage-asked";
 
 const usage = () => shared(USAGE) ?? {};
 const colorOf = (used, t, calm) => used >= 95 ? t.blocked : used >= 80 ? t.ansi3 : calm;
@@ -35,7 +35,7 @@ export class Footer {
     this.scanning = true;
     cx.spawn(async () => {
       try { await scanPorts(); }
-      catch (e) { console.log(`nested-sessions: ports: ${e}`); }
+      catch (e) { console.log(`corral: ports: ${e}`); }
       finally { this.scanning = false; }
     });
   }
@@ -66,15 +66,15 @@ export class Footer {
     return h_flex().size_full().px(8).items_center().border_t(1).border_color(t.border)
       .child(h_flex().id("foot-usage").h(26).min_w(0).px(8).gap(12).items_center().rounded(7).cursor_pointer().text_size(12).text_color(t.dim)
         .hover(s => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => openOverlay({ mod: "nested-sessions", kind: "popup", width: 270, height: CARD_HEIGHT, props: { part: "usage-card" } }))
-        .when(!agents.length, el => el.child(svg("mods/nested-sessions/gauge.svg").size(15).flex_none()).child("Usage"))
+        .on_click(() => openOverlay({ mod: "corral", kind: "popup", width: 270, height: CARD_HEIGHT, props: { part: "usage-card" } }))
+        .when(!agents.length, el => el.child(svg("mods/corral/gauge.svg").size(15).flex_none()).child("Usage"))
         .children(agents.map(({ agent, top }) => h_flex().id(`foot-usage-${agent.key}`).flex_none().gap(5).items_center()
           .tooltip(`${agent.name}, ${top.name}${top.note ? `: ${top.note}` : ""}`)
           .child(programIcon(agent, t)).child(div().text_color(colorOf(top.used, t, t.muted)).child(`${top.used}%`)))))
       .child(div().flex_1())
       .when(ports().length > 0, el => el.child(h_flex().id("foot-ports").h(26).px(6).gap(5).flex_none().items_center().rounded(7).cursor_pointer().text_size(12).text_color(t.dim)
         .hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("Ports your spaces have open").on_click(() => openPorts("popup"))
-        .child(svg("mods/nested-sessions/plug.svg").size(14)).child(String(ports().length))))
+        .child(svg("mods/corral/plug.svg").size(14)).child(String(ports().length))))
       .child(button("foot-settings", "Settings", () => run("app.settings")).child(icon("settings", 15))
         .when(Boolean(app.ready || (app.available && !(mode === "auto" && app.downloading))), el => el.child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent))));
   }
@@ -99,7 +99,7 @@ export class UsageCard {
         .child(asking ? h_flex().size(22).items_center().justify_center().child(icon("spinner", 12).text_color(t.dim).spin(900))
           : h_flex().id("usage-refresh").size(22).items_center().justify_center().rounded(5).text_color(t.dim).cursor_pointer()
             .hover(s => s.bg(t.selected).text_color(t.foreground)).tooltip("Check again").on_click(() => setShared(ASKED, Date.now()))
-            .child(svg("mods/nested-sessions/refresh.svg").size(13))))
+            .child(svg("mods/corral/refresh.svg").size(13))))
       .when(!agents.length, el => el.child(div().px(14).pb(14).text_size(12).text_color(t.dim).child(asking ? "Checking…" : "No agent reported its usage")))
       .child(v_flex().id("usage-list").min_h(0).px(14).pb(14).gap(14).overflow_y_scrollbar().mode("hover").children(agents.map(agent => v_flex().gap(9).flex_none()
         .child(h_flex().gap(7).items_center().text_size(12.5).child(programIcon(agent, t)).child(agent.name))

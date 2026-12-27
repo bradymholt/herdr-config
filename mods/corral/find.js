@@ -55,7 +55,7 @@ export class FindDialog {
     cx.spawn(async cx => {
       await cx.sleep(wait);
       if (turn !== this.turn) return;
-      const r = await exec("python3", [`${appHome()}/mods/nested-sessions/find.py`, ...(query ? [query] : [])]).catch(e => ({ code: 1, stderr: String(e) }));
+      const r = await exec("python3", [`${appHome()}/mods/corral/find.py`, ...(query ? [query] : [])]).catch(e => ({ code: 1, stderr: String(e) }));
       if (turn !== this.turn) return;
       this.busy = false;
       this.error = r.code === 0 ? null : r.stderr.trim().split("\n").pop();

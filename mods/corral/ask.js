@@ -2,16 +2,16 @@ import { appHome, exec, hc, home, notify, panes, readTextFile, run, setShared, s
 import { leadOf, sessionName } from "./data.js";
 
 // { [tab id]: { id, command, at } }: what Claude has asked the person to run.
-const ASKS = "nested-sessions.asks";
+const ASKS = "corral.asks";
 // { [tab id]: true }: terminals Claude is kept out of.
-const PRIVATE = "nested-sessions.private";
+const PRIVATE = "corral.private";
 const STATE = `${home()}/.local/state/herdr-share`;
 
 export const askIn = tab => shared(ASKS)?.[tab.id] ?? null;
 export const isPrivate = tab => Boolean(shared(PRIVATE)?.[tab.id]);
 
 async function script(...args) {
-  const r = await exec("python3", [`${appHome()}/mods/nested-sessions/share.py`, ...args]);
+  const r = await exec("python3", [`${appHome()}/mods/corral/share.py`, ...args]);
   if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop());
   return r.stdout;
 }
@@ -23,7 +23,7 @@ export async function setPrivate(tab, on) {
 }
 
 /** The shell for a terminal beside a session: the person's own, which also records what is run for share.py. */
-export const shellFor = tab => ["/usr/bin/env", `ZDOTDIR=${appHome()}/mods/nested-sessions/zsh`, `HERDR_SHARE_DIR=${STATE}/commands/${tab.id}`, "/bin/zsh", "-li"];
+export const shellFor = tab => ["/usr/bin/env", `ZDOTDIR=${appHome()}/mods/corral/zsh`, `HERDR_SHARE_DIR=${STATE}/commands/${tab.id}`, "/bin/zsh", "-li"];
 
 /** Whether a terminal records its commands and is at its prompt. */
 async function isFree(tab, terminal) {
@@ -44,8 +44,8 @@ async function freeTerminal(cx, tab, { open, folder }) {
   throw new Error("The terminal didn't start");
 }
 
-// Shared with the nested-toast mod: when each request was last on screen, and the answers clicked.
-const asking = globalThis[Symbol.for("nested-sessions.asks")] ??= { shown: new Map(), answers: [] };
+// Shared with the corral-toast mod: when each request was last on screen, and the answers clicked.
+const asking = globalThis[Symbol.for("corral.asks")] ??= { shown: new Map(), answers: [] };
 
 /** Posts Claude's requests to run a command as notifications, and carries out the answers. */
 export class Asks {
@@ -83,7 +83,7 @@ export class Asks {
       if (!ask || Date.now() - (asking.shown.get(ask.id) ?? 0) < 2000) continue;
       asking.shown.set(ask.id, Date.now());
       const session = sessionName(tab, leadOf(tab, panes()));
-      notify({ title: `Run for ${session}?`, body: ask.command, timeout: 86_400_000, action: { name: "nested-sessions.ask", args: { id: ask.id, tab: tab.id, command: ask.command, session } } });
+      notify({ title: `Run for ${session}?`, body: ask.command, timeout: 86_400_000, action: { name: "corral.ask", args: { id: ask.id, tab: tab.id, command: ask.command, session } } });
     }
   }
 

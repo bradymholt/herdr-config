@@ -207,10 +207,10 @@
           }
         },
         {
-          "id": "nested-sessions",
+          "id": "corral",
           "type": "block",
           "content": {
-            "mod": "nested-sessions",
+            "mod": "corral",
             "props": {
               "part": "list"
             }
@@ -223,7 +223,7 @@
             "px": 32
           },
           "content": {
-            "mod": "nested-sessions",
+            "mod": "corral",
             "props": {
               "part": "foot"
             }
@@ -244,7 +244,7 @@
           },
           "window_drag": true,
           "content": {
-            "mod": "nested-sessions",
+            "mod": "corral",
             "props": {
               "part": "top"
             }
@@ -378,5 +378,5 @@
       ]
     }
   ],
-  "toast": "nested-toast"
+  "toast": "corral-toast"
 }

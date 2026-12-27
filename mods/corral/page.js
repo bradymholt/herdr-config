@@ -13,7 +13,7 @@ const MAX_WIDTH = 1120;
 const SETTINGS_WIDTH = 290;
 const SETTLE_AFTER = [[0, "Never"], [4, "4 hours"], [24, "1 day"], [72, "3 days"], [168, "1 week"]];
 const CLOSE_AFTER = [[0, "Never"], [24, "1 day"], [72, "3 days"], [168, "1 week"], [720, "30 days"]];
-const REMOVED = "nested-sessions.removed";
+const REMOVED = "corral.removed";
 
 function ago(time) {
   const days = Math.floor((Date.now() - time) / 86_400_000);
@@ -54,7 +54,7 @@ export class SpacePage {
     this.load(cx);
     cx.timer.every(1000, cx => {
       const shown = this.shown();
-      const pane = shown && panes().find(p => p.mod === "nested-sessions" && p.focused);
+      const pane = shown && panes().find(p => p.mod === "corral" && p.focused);
       if (pane && !pane.name) run("pane.rename", { pane: pane.pane, name: "Overview" });
       const removed = shared(REMOVED);
       if (shown && !this.loading && (!this.wasShown || removed !== this.removed || (folderOf(this.space()) ?? this.folder) !== this.folder)) {
@@ -207,7 +207,7 @@ export class SpacePage {
 
   async chooseModel(agent) {
     const models = await modelsOf(agent, this.space()?.machine);
-    openOverlay({ mod: "nested-sessions", kind: "popup", width: 230, height: Math.min(10 + 31 * (models.length + 1), 420),
+    openOverlay({ mod: "corral", kind: "popup", width: 230, height: Math.min(10 + 31 * (models.length + 1), 420),
       props: { part: "menu", space: this.id, agent: agent.key, models } });
   }
 

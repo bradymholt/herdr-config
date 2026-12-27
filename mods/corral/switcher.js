@@ -9,10 +9,10 @@ import { snoozedUntil } from "./snooze.js";
 const ROW = 34, PAD = 6, MOST = 12;
 
 // Session ids, the last one shown first.
-const RECENT = "nested-sessions.recent";
+const RECENT = "corral.recent";
 
 // Shared by the mod's copies: the switcher on screen, which the top bar passes its shortcut to.
-const shown = globalThis[Symbol.for("nested-sessions.switcher")] ??= { at: 0, moves: [] };
+const shown = globalThis[Symbol.for("corral.switcher")] ??= { at: 0, moves: [] };
 
 const current = () => spaces().find(s => s.active)?.tabs.find(tab => tab.active);
 
@@ -40,7 +40,7 @@ export function switchSession(by) {
   noteShown();
   const count = sessions().length;
   if (!count) return;
-  openOverlay({ mod: "nested-sessions", kind: "dialog", width: 460, height: Math.min(count, MOST) * ROW + PAD * 2 + 2, props: { part: "switcher", by } });
+  openOverlay({ mod: "corral", kind: "dialog", width: 460, height: Math.min(count, MOST) * ROW + PAD * 2 + 2, props: { part: "switcher", by } });
 }
 
 /** Open sessions, the last used first. Letting go of Ctrl goes to the picked one. */

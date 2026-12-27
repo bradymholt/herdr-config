@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Corral",
+  "palette": [{ "title": "Search past conversations", "command": "corral.find", "group": "App", "words": "find history resume" }]
+}

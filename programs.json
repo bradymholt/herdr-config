@@ -1,6 +1,6 @@
 {
   "programs": {
-    "claude": { "icon": "mods/nested-sessions/claude.svg" },
-    "codex": { "icon": "mods/nested-sessions/codex.svg", "tint": true }
+    "claude": { "icon": "mods/corral/claude.svg" },
+    "codex": { "icon": "mods/corral/codex.svg", "tint": true }
   }
 }

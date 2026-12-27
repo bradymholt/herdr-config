@@ -1,7 +1,7 @@
 import { exec, hc, panes, setShared, shared, spaces } from "herdr";
 
 // What each settled session was running: { [tab id]: { name, program, cwd, resume: [{ terminal, command }] } }.
-const STOPPED = "nested-sessions.stopped";
+const STOPPED = "corral.stopped";
 
 export const stoppedAs = tab => tab.settled ? shared(STOPPED)?.[tab.id] ?? null : null;
 
