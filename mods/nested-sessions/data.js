@@ -74,7 +74,7 @@ const NOT_OFFERED = ["gemini", "amp"];
  * and whether that also removes its worktree when nothing in it is unsaved.
  */
 export const defaultsOf = space => {
-  const saved = { agent: CLAUDE, worktree: false, models: {}, settleAfter: 0, closeAfter: 168, removeTrees: true, ...shared(DEFAULTS)?.[keyOf(space)] };
+  const saved = { agent: CLAUDE, worktree: true, models: {}, settleAfter: 0, closeAfter: 168, removeTrees: true, ...shared(DEFAULTS)?.[keyOf(space)] };
   return NOT_OFFERED.includes(saved.agent.key) ? { ...saved, agent: CLAUDE } : saved;
 };
 export const setDefaults = (space, change) =>
