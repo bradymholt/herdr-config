@@ -89,22 +89,8 @@ function snooze(ids, until) {
   setSnoozed(ids, until);
 }
 
-/** Puts a listed space, with the worktree spaces listed under it, in the place of another. */
-function moveGroup(groups, from, to) {
-  const order = [...groups];
-  const moving = groups[from], target = groups[to];
-  order.splice(order.indexOf(moving), 1);
-  const at = order.indexOf(target);
-  order.splice(from < to ? at + 1 : at, 0, moving);
-  const wanted = order.flatMap(({ space, spaces: all }) => [space.id, ...all.filter(id => id !== space.id)]);
-  const now = spaces().map(s => s.id);
-  wanted.forEach((id, i) => {
-    const was = now.indexOf(id);
-    if (was === i || was < 0) return;
-    run("space.move", { id, index: i + 1 });
-    now.splice(i, 0, now.splice(was, 1)[0]);
-  });
-}
+/** When a session's agent last started, finished or asked for something. Opening a session doesn't count. */
+const activityOf = tab => Math.max(0, ...agents().filter(a => a.tab === tab.id).map(a => a.since ?? 0)) || (tab.changed_at ?? 0);
 
 /** A session's worktree, if it has one, and whether it holds work that exists nowhere else. */
 async function treeOf(tab, space) {
@@ -460,7 +446,7 @@ export default class Corral extends View {
     });
   }
 
-  /** One entry per space. A worktree's sessions are listed under its main checkout when that is open too. */
+  /** One entry per space, the last active first, as are its sessions. A worktree's sessions are listed under its main checkout when that is open too. */
   groups() {
     const mains = new Map();
     const key = space => JSON.stringify([space.machine, this.checkouts[space.id]?.repo]);
@@ -481,8 +467,11 @@ export default class Corral extends View {
       const main = linked && mains.get(key(space));
       add(main || space.id, space, space.tabs.filter(tab => !isPage(tab)).map(tab => ({ tab, space, worktree: main ? spaceName(space) : null })));
     }
-    const groups = [...found.values()];
-    return [...new Set(groups.map(({ space }) => space.machine))].flatMap(machine => groups.filter(({ space }) => space.machine === machine));
+    const activity = new Map(spaces().flatMap(space => space.tabs).map(tab => [tab.id, tab.settled || snoozedUntil(tab) ? 0 : activityOf(tab)]));
+    const latest = ({ sessions }) => Math.max(0, ...sessions.map(({ tab }) => activity.get(tab.id)));
+    for (const { sessions } of found.values()) sessions.sort((a, b) => activity.get(b.tab.id) - activity.get(a.tab.id));
+    const groups = [...found.values()].sort((a, b) => latest(b) - latest(a));
+    return [...new Set(spaces().map(space => space.machine))].flatMap(machine => groups.filter(({ space }) => space.machine === machine));
   }
 
   toggle(id, cx) {
@@ -567,34 +556,6 @@ export default class Corral extends View {
       .when(hovered && layout === "ready", el => el.child(button(t, `machine-add-${name}`, "folder-plus", `Add a space on ${name}`, () => addSpace(name))));
   }
 
-  /** A space with its sessions, which can be dropped on another of its machine to go in its place. */
-  draggable(t, group, groups, children) {
-    const { id } = group.space;
-    const at = one => groups.findIndex(({ space }) => space.id === one);
-    const target = this.dragging && this.over === id && this.dragging !== id;
-    const below = at(this.dragging) < at(id);
-    const fits = from => from?.space.machine === group.space.machine;
-    return v_flex().id(`group-${id}`).relative().flex_none().when(this.over && this.dragging === id && this.over !== id, el => el.opacity(0.5))
-      .on_mouse_move((e, cx) => {
-        if (!this.dragging) return;
-        const from = groups[at(this.dragging)];
-        const over = e.pressed_button === "left" && fits(from) ? id : null;
-        if (e.pressed_button !== "left") this.dragging = null;
-        if (this.over === over) return;
-        this.over = over;
-        cx.notify();
-      })
-      .on_mouse_up("left", (_e, cx) => {
-        const from = this.dragging;
-        this.dragging = this.over = null;
-        cx.notify();
-        if (from && from !== id && fits(groups[at(from)])) moveGroup(groups, at(from), at(id));
-      })
-      .children(children)
-      .when(Boolean(target), el => el.child(div().absolute().left(4).right(4).h(2).rounded(1).bg(t.accent)
-        .when(below, line => line.bottom(3)).when(!below, line => line.top(-4))));
-  }
-
   header(t, { space, sessions, spaces: under }, open) {
     const hovered = this.hovered === `space-${space.id}`;
     const on = space.active && space.tabs.some(tab => tab.active && isPage(tab));
@@ -603,7 +564,6 @@ export default class Corral extends View {
       || (s !== "done" && sessions.some(({ tab }) => (active.some(a => a.tab === tab) || isHeld(tab)) && forksOf(tab).some(fork => fork.status === s))));
     return h_flex().id(`space-${space.id}`).h(30).pl(8).pr(4).gap(8).flex_none().items_center().rounded(7)
       .when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover))).cursor_pointer().tooltip(tilde(folderOf(space)) ?? "No folder chosen yet")
-      .on_mouse_down("left", () => { this.dragging = space.id; })
       .on_hover(this.hover(`space-${space.id}`)).on_click(() => openPage(space))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); popup({ part: "menu", space: space.id, under }, 360); })
       .child(badge(space, spaceName(space)))
@@ -654,7 +614,7 @@ export default class Corral extends View {
         .when(acting, el => el.child(h_flex().flex_none()
           .child(button(t, `snooze-${row}`, "clock", shortcutTip("snooze", "Snooze"), () => snoozeMenu([tab.id])))
           .child(button(t, `settle-${row}`, "archive", shortcutTip("settle", "Settle"), () => settle(tab.id)))))
-        .when(!acting && Boolean(program.agent && this.used[tab.id]), el => el.child(small(ago(this.used[tab.id]))));
+        .when(!acting && Boolean(program.agent && activityOf(tab)), el => el.child(small(ago(activityOf(tab)))));
       const pulls = prBadge(t, tab, row);
       if (!place && !edits && !background && !pulls && !WORDS[status]) return base(v_flex()).h(28).mb(1).justify_center().child(top.pr(4).child(symbol));
       return base(v_flex()).h(48).mb(1).justify_center().child(top)
@@ -719,11 +679,11 @@ export default class Corral extends View {
           ...(machine.name ? [machineRow(machine)] : []),
           ...near.filter(({ space }) => space.machine === machine.name).flatMap(group => {
             const unfolded = !this.folded.has(group.space.id);
-            return [this.draggable(t, group, groups, [
+            return [
               v_flex().flex_none().rounded(10).bg(t.background).child(v_flex().p(4).rounded(10).bg(`${spaceColor(group.space)}${TINT}`)
                 .child(this.header(t, group, unfolded)).children(visible(group).flatMap(s => [this.session(t, s, all), ...helpersOf(s.tab, all).map(helper => helperRow(t, s.tab, helper)),
                   ...forksOf(s.tab).map(fork => forkRow(t, s.space, fork, { program: (stoppedAs(s.tab) ?? leadOf(s.tab, all))?.program, hovered: this.hovered === `fork-${fork.short}`, onHover: this.hover(`fork-${fork.short}`) }))]))),
-              div().h(8).flex_none()])];
+              div().h(8).flex_none()];
           })])))
       .when(snoozed.length > 0, el => el.child(v_flex().flex_none().max_h("30%").px(8).py(4).border_t(1).border_color(t.border)
         .child(h_flex().id("snoozed-toggle").h(28).px(6).gap(6).flex_none().items_center().rounded(7).text_size(12).text_color(t.muted)
