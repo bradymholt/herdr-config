@@ -18,6 +18,16 @@ export function doWaiting() {
 
 const FOLDERS = "corral.folders";
 
+const PINNED = "corral.pinned";
+
+/** The ids of the spaces kept above the rest of their machine's, the first pinned first. */
+export const pinned = () => shared(PINNED) ?? [];
+export const isPinned = space => pinned().includes(space.id);
+export function setPinned(space, on) {
+  const others = pinned().filter(id => id !== space.id);
+  setShared(PINNED, on ? [...others, space.id] : others);
+}
+
 export const folderOf = space => shared(FOLDERS)?.[space.id] ?? null;
 export const setFolder = (space, folder) => setShared(FOLDERS, { ...shared(FOLDERS), [space.id]: folder });
 export const tilde = path => path === home() ? "~" : path?.startsWith(`${home()}/`) ? `~${path.slice(home().length)}` : path;

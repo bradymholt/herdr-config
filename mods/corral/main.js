@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, appHome, checking, closeOverlay, exec, keys, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
-import { checkout, backgroundOf, cwdOf, defaultsOf, doWaiting, folderOf, installedAgents, isPage, keepSpace, later, leadOf, newSpace, newSession, openPage, pickSpaceFolder, spaceName, sessionName, statusOf, setDefaults, setFolder, tilde } from "./data.js";
+import { checkout, backgroundOf, cwdOf, defaultsOf, doWaiting, folderOf, installedAgents, isPage, isPinned, keepSpace, later, leadOf, newSpace, newSession, openPage, pickSpaceFolder, pinned, spaceName, sessionName, statusOf, setDefaults, setFolder, setPinned, tilde } from "./data.js";
 import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
 import { closeTab } from "./closing.js";
 import { closePalette, PaletteDialog } from "./palette.js";
@@ -446,7 +446,7 @@ export default class Corral extends View {
     });
   }
 
-  /** One entry per space, the last active first, as are its sessions. A worktree's sessions are listed under its main checkout when that is open too. */
+  /** One entry per space: pinned ones, then the last active first. Its sessions go by activity too. A worktree's sessions are listed under its main checkout when that is open too. */
   groups() {
     const mains = new Map();
     const key = space => JSON.stringify([space.machine, this.checkouts[space.id]?.repo]);
@@ -470,7 +470,9 @@ export default class Corral extends View {
     const activity = new Map(spaces().flatMap(space => space.tabs).map(tab => [tab.id, tab.settled || snoozedUntil(tab) ? 0 : activityOf(tab)]));
     const latest = ({ sessions }) => Math.max(0, ...sessions.map(({ tab }) => activity.get(tab.id)));
     for (const { sessions } of found.values()) sessions.sort((a, b) => activity.get(b.tab.id) - activity.get(a.tab.id));
-    const groups = [...found.values()].sort((a, b) => latest(b) - latest(a));
+    const pins = pinned();
+    const place = ({ space }) => pins.includes(space.id) ? pins.indexOf(space.id) : pins.length;
+    const groups = [...found.values()].sort((a, b) => place(a) - place(b) || latest(b) - latest(a));
     return [...new Set(spaces().map(space => space.machine))].flatMap(machine => groups.filter(({ space }) => space.machine === machine));
   }
 
@@ -573,7 +575,9 @@ export default class Corral extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(space.id, cx); }).child(icon(open ? "chevron-down" : "chevron-right", 12).opacity(!open || hovered ? 1 : 0)))
       .child(div().flex_1())
       .when(!open && Boolean(status), el => el.child(mark(status, t)))
+      .when(isPinned(space) && !hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().child(icon("pin", 12).text_color(t.dim))))
       .when(!hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().text_size(11.5).text_color(t.dim).child(count ? String(count) : "")))
+      .when(hovered, el => el.child(button(t, `space-pin-${space.id}`, isPinned(space) ? "pin-off" : "pin", isPinned(space) ? "Unpin" : "Pin to top", () => setPinned(space, !isPinned(space)))))
       .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree && this.checkouts[space.id]?.repo ? " in its own worktree" : ""}`), e => e.modifiers.shift ? popup({ part: "menu", space: space.id, under }, 360) : newSession(space))));
   }
 
@@ -767,6 +771,7 @@ export default class Corral extends View {
       ["New terminal", "terminal", () => newSession(space, null)],
       ...(space.machine ? [] : [["Change folder", "folder", () => pickSpaceFolder(space)]]),
       ["Rename", "square-pen", () => run("space.rename", { id: space.id })],
+      isPinned(space) ? ["Unpin", "pin-off", () => setPinned(space, false)] : ["Pin to top", "pin", () => setPinned(space, true)],
       ...(idle.length ? [[`Settle ${idle.length} idle session${idle.length === 1 ? "" : "s"}`, "archive", () => {
         const still = idleIn(under);
         settle(...idle.filter(id => still.includes(id)));
