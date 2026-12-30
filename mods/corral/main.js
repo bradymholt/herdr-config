@@ -575,7 +575,6 @@ export default class Corral extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(space.id, cx); }).child(icon(open ? "chevron-down" : "chevron-right", 12).opacity(!open || hovered ? 1 : 0)))
       .child(div().flex_1())
       .when(!open && Boolean(status), el => el.child(mark(status, t)))
-      .when(isPinned(space) && !hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().child(icon("pin", 12).text_color(t.dim))))
       .when(!hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().text_size(11.5).text_color(t.dim).child(count ? String(count) : "")))
       .when(hovered, el => el.child(button(t, `space-pin-${space.id}`, isPinned(space) ? "pin-off" : "pin", isPinned(space) ? "Unpin" : "Pin to top", () => setPinned(space, !isPinned(space)))))
       .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree && this.checkouts[space.id]?.repo ? " in its own worktree" : ""}`), e => e.modifiers.shift ? popup({ part: "menu", space: space.id, under }, 360) : newSession(space))));
@@ -681,13 +680,16 @@ export default class Corral extends View {
       .child(v_flex().id("corral-list").flex_1().min_h(0).mt(8).px(8).pb(8).overflow_y_scrollbar().mode("hover")
         .children([{ name: null }, ...known, ...lost].flatMap(machine => [
           ...(machine.name ? [machineRow(machine)] : []),
-          ...near.filter(({ space }) => space.machine === machine.name).flatMap(group => {
+          ...near.filter(({ space }) => space.machine === machine.name).flatMap((group, i, its) => {
+            const last = isPinned(group.space) && its[i + 1] && !isPinned(its[i + 1].space);
             const unfolded = !this.folded.has(group.space.id);
             return [
+              ...(i === 0 && isPinned(group.space) ? [h_flex().h(24).px(8).gap(6).flex_none().items_center().text_size(11.5).font_medium().text_color(t.dim).child(icon("pin", 12)).child("Pinned")] : []),
               v_flex().flex_none().rounded(10).bg(t.background).child(v_flex().p(4).rounded(10).bg(`${spaceColor(group.space)}${TINT}`)
                 .child(this.header(t, group, unfolded)).children(visible(group).flatMap(s => [this.session(t, s, all), ...helpersOf(s.tab, all).map(helper => helperRow(t, s.tab, helper)),
                   ...forksOf(s.tab).map(fork => forkRow(t, s.space, fork, { program: (stoppedAs(s.tab) ?? leadOf(s.tab, all))?.program, hovered: this.hovered === `fork-${fork.short}`, onHover: this.hover(`fork-${fork.short}`) }))]))),
-              div().h(8).flex_none()];
+              div().h(8).flex_none(),
+              ...(last ? [div().h(1).mx(8).mt(4).mb(12).flex_none().bg(t.border)] : [])];
           })])))
       .when(snoozed.length > 0, el => el.child(v_flex().flex_none().max_h("30%").px(8).py(4).border_t(1).border_color(t.border)
         .child(h_flex().id("snoozed-toggle").h(28).px(6).gap(6).flex_none().items_center().rounded(7).text_size(12).text_color(t.muted)
