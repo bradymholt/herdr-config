@@ -15,6 +15,7 @@ import { openPorts, PortsCard } from "./ports.js";
 import { hasOwnTree, isFinished, lookUpPrs, prBadge, PrsCard, prWaits } from "./prs.js";
 import { helperRow, helpersOf } from "./helpers.js";
 import { forkRow, forksOf, isHeld, lookUpForks, nestedIn } from "./forks.js";
+import { lookUpPhone, phoneRow, phoneSessionsOf } from "./phone.js";
 import { openStart, StartDialog } from "./start.js";
 import { noteShown, Switcher, switchSession } from "./switcher.js";
 import { Footer, UsageCard } from "./usage-view.js";
@@ -348,6 +349,9 @@ export default class Corral extends View {
     cx.timer.every(1000, cx => { if (window()?.visible) this.lookUp(cx); });
     this.lookUpBranches(cx);
     cx.timer.every(5000, cx => { if (window()?.visible) this.lookUpBranches(cx); });
+    const lookUpPhones = () => { if (window()?.visible) lookUpPhone().catch(e => console.log(`corral: phone sessions: ${e}`)); };
+    lookUpPhones();
+    cx.timer.every(5000, lookUpPhones);
     cx.timer.every(300, () => { resumeOpened(); checkSnoozed(); });
     const lookUpPulls = () => { if (window()?.visible || awaitsPr()) lookUpPrs().catch(e => console.log(`corral: pull requests: ${e}`)); };
     lookUpPulls();
@@ -687,7 +691,9 @@ export default class Corral extends View {
               ...(i === 0 && isPinned(group.space) ? [h_flex().h(24).px(8).gap(6).flex_none().items_center().text_size(11.5).font_medium().text_color(t.dim).child(icon("pin", 12)).child("Pinned")] : []),
               v_flex().flex_none().rounded(10).bg(t.background).child(v_flex().p(4).rounded(10).bg(`${spaceColor(group.space)}${TINT}`)
                 .child(this.header(t, group, unfolded)).children(visible(group).flatMap(s => [this.session(t, s, all), ...helpersOf(s.tab, all).map(helper => helperRow(t, s.tab, helper)),
-                  ...forksOf(s.tab).map(fork => forkRow(t, s.space, fork, { program: (stoppedAs(s.tab) ?? leadOf(s.tab, all))?.program, hovered: this.hovered === `fork-${fork.short}`, onHover: this.hover(`fork-${fork.short}`) }))]))),
+                  ...forksOf(s.tab).map(fork => forkRow(t, s.space, fork, { program: (stoppedAs(s.tab) ?? leadOf(s.tab, all))?.program, hovered: this.hovered === `fork-${fork.short}`, onHover: this.hover(`fork-${fork.short}`) }))]))
+                .when(unfolded, el => el.children(group.spaces.flatMap(id => spaces().filter(s => s.id === id)).flatMap(space => phoneSessionsOf(space)
+                  .map(session => phoneRow(t, space, session, { hovered: this.hovered === `phone-${session.id}`, onHover: this.hover(`phone-${session.id}`) })))))),
               div().h(8).flex_none(),
               ...(last ? [div().h(1).mx(8).mt(4).mb(12).flex_none().bg(t.border)] : [])];
           })])))
