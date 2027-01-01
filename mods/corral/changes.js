@@ -1,4 +1,4 @@
-// Herdr's `changes` mod with the commits added. The diff view and commit box are copied from it,
+// Herdr's `changes` mod, showing changes by commit. The diff view and commit box are copied from it,
 // Apache 2.0, because shipped mods are read-only.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
@@ -22,7 +22,6 @@ const keyOf = () => JSON.stringify(location());
 
 const countLines = text => text ? text.split("\n").length - Number(text.endsWith("\n")) : 0;
 const totals = files => files.reduce((n, f) => ({ add: n.add + f.add, del: n.del + f.del }), { add: 0, del: 0 });
-const idOf = (sha, path) => `${sha ?? ""}:${path}`;
 
 const wideGlyph = /[\p{Ideographic}\p{Emoji_Presentation}\p{Extended_Pictographic}\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\ufe10-\ufe19\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6]/gu;
 
@@ -172,7 +171,7 @@ export class ChangesPanel {
     this.context?.watch?.pending?.cancel();
     this.context = context;
     this.root = null; this.files = []; this.commits = []; this.log = null;
-    this.open = null; this.expanded = new Set(); this.closed = false;
+    this.open = null; this.shown = undefined; this.picked = false; this.closed = false;
     this.error = null; this.note = null; this.limited = false;
     this.setLines([]);
   }
@@ -238,20 +237,29 @@ export class ChangesPanel {
     });
   }
 
-  find({ sha, path }) {
-    const files = sha ? this.commits.find(c => c.sha === sha)?.files : this.files;
-    return files?.find(f => f.path === path);
+  // Uncommitted changes are listed as a commit with no sha.
+  entries() {
+    return [{ sha: null, subject: "Uncommitted", files: this.files }, ...this.commits];
   }
 
-  // Until you pick, the first uncommitted file shows, else the first file of the newest commit.
+  find({ sha, path }) {
+    return this.entries().find(c => c.sha === sha)?.files.find(f => f.path === path);
+  }
+
+  // Until you pick, the uncommitted changes show, or the newest commit when there are none.
   pickDefault() {
+    const entries = this.entries();
+    if (this.shown !== undefined && !entries.some(c => c.sha === this.shown)) this.picked = false;
+    if (!this.picked) this.show(this.files.length ? null : this.commits.find(c => c.files.length)?.sha);
     if (this.open && !this.find(this.open)) { this.open = null; this.setLines([]); }
-    if (this.open || this.closed) return;
-    if (this.files.length) { this.open = { sha: null, path: this.files[0].path }; return; }
-    const newest = this.commits.find(c => c.files.length);
-    if (!newest) return;
-    this.expanded.add(newest.sha);
-    this.open = { sha: newest.sha, path: newest.files[0].path };
+    const first = entries.find(c => c.sha === this.shown)?.files[0];
+    if (!this.open && !this.closed && first) this.open = { sha: this.shown, path: first.path };
+  }
+
+  show(sha) {
+    if (sha === this.shown) return;
+    this.shown = sha; this.open = null; this.closed = false;
+    this.setLines([]);
   }
 
   async load(context) {
@@ -282,18 +290,24 @@ export class ChangesPanel {
   }
 
   pick(sha, path, cx) {
-    const same = this.open && idOf(this.open.sha, this.open.path) === idOf(sha, path);
+    const same = this.open?.sha === sha && this.open.path === path;
     this.open = same ? null : { sha, path };
     this.closed = !this.open;
+    this.picked = true;
     this.setLines([]);
-    const context = this.context;
-    if (this.open) cx.spawn(async cx => { await this.load(context); cx.notify(); });
-    cx.notify();
+    this.loadAndDraw(cx);
   }
 
-  toggle(sha, cx) {
-    if (!this.expanded.delete(sha)) this.expanded.add(sha);
-    else if (this.open?.sha === sha) { this.open = null; this.closed = true; this.setLines([]); }
+  select(sha, cx) {
+    this.show(this.shown === sha ? undefined : sha);
+    this.picked = true;
+    this.pickDefault();
+    this.loadAndDraw(cx);
+  }
+
+  loadAndDraw(cx) {
+    const context = this.context;
+    if (this.open) cx.spawn(async cx => { await this.load(context); cx.notify(); });
     cx.notify();
   }
 
@@ -322,49 +336,43 @@ export class ChangesPanel {
     ].filter(Boolean);
   }
 
-  heading(t, id, title, count, sum) {
-    return h_flex().id(id).h(28).flex_none().px(8).gap(8).items_center()
-      .child(div().min_w(0).truncate().text_size(11).font_semibold().text_color(t.muted).child(title))
-      .child(div().flex_none().text_size(11).text_color(t.dim).child(count))
-      .child(div().flex_1()).children(this.counts(t, sum));
-  }
-
-  emptyRow(t, text) {
-    return div().h(28).flex_none().px(8).flex().items_center().text_color(t.dim).truncate().child(text);
+  emptyRow(t, text, indent = 8) {
+    return div().h(28).flex_none().pl(indent).pr(8).flex().items_center().text_color(t.dim).truncate().child(text);
   }
 
   fileRow(t, file, sha) {
-    const parts = file.path.split("/"), name = parts.pop(), id = idOf(sha, file.path);
-    const selected = this.open && idOf(this.open.sha, this.open.path) === id;
-    return h_flex().id(`change-${id}`).h(28).flex_none().pl(sha ? 24 : 8).pr(8).gap(8).items_center().rounded(7).cursor_pointer()
+    const parts = file.path.split("/"), name = parts.pop();
+    const selected = this.open?.sha === sha && this.open.path === file.path;
+    return h_flex().id(`change-${sha ?? ""}:${file.path}`).h(28).flex_none().pl(24).pr(8).gap(8).items_center().rounded(7).cursor_pointer()
       .when(selected, e => e.bg(t.selected)).hover(s => s.bg(t.hover)).on_click((_e, cx) => this.pick(sha, file.path, cx))
       .child(div().w(14).text_size(11).text_color(file.status === "A" ? t.ansi2 : file.status === "D" || file.status === "U" ? t.ansi1 : t.blocked).child(file.status))
       .child(h_flex().flex_1().min_w(0).child(div().text_color(t.dim).truncate().child(parts.length ? parts.join("/") + "/" : "")).child(div().max_w(260).min_w(0).truncate().child(name)))
       .children(this.counts(t, file));
   }
 
-  commitRow(t, commit) {
-    return h_flex().id(`commit-${commit.sha}`).h(28).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer()
-      .hover(s => s.bg(t.hover)).tooltip(`${commit.sha} · ${commit.age}`).on_click((_e, cx) => this.toggle(commit.sha, cx))
-      .child(div().w(14).text_size(11).text_color(t.dim).child(this.expanded.has(commit.sha) ? "▾" : "▸"))
-      .child(div().flex_1().min_w(0).truncate().child(commit.subject || commit.sha))
-      .children(this.counts(t, totals(commit.files)));
+  commitRow(t, { sha, subject, age, files }) {
+    const shown = this.shown === sha;
+    return h_flex().id(`commit-${sha ?? "uncommitted"}`).h(28).flex_none().px(8).gap(8).items_center().rounded(7).cursor_pointer()
+      .when(shown, e => e.bg(t.raised)).hover(s => s.bg(t.hover)).on_click((_e, cx) => this.select(sha, cx))
+      .when(Boolean(sha), e => e.tooltip(`${sha} · ${age}`))
+      .child(div().w(14).text_size(11).text_color(t.dim).child(shown ? "▾" : "▸"))
+      .child(div().flex_1().min_w(0).truncate().when(!sha, e => e.italic()).child(subject || sha))
+      .when(!sha, e => e.child(div().flex_none().text_size(11).text_color(t.dim).child(`${files.length} ${files.length === 1 ? "file" : "files"}`)))
+      .children(this.counts(t, totals(files)));
   }
 
   list(t) {
     if (this.error || !this.log) return [this.emptyRow(t, this.error || (this.context?.cwd ? "Loading changes…" : "No folder"))];
-    const { commits, title, empty, more } = this.log, files = this.files;
+    const { commits, empty, more } = this.log;
     return [
-      this.heading(t, "uncommitted", "Uncommitted", `${files.length} ${files.length === 1 ? "file" : "files"}`, totals(files)),
-      ...files.map(file => this.fileRow(t, file, null)),
-      !files.length && this.emptyRow(t, "No uncommitted changes"),
-      this.limited && this.emptyRow(t, "Showing the first 1,000 changed files"),
-      div().h(1).flex_none().my(5).bg(t.border),
-      this.heading(t, "committed", title, commits.length ? `${commits.length}${more ? "+" : ""}` : "", totals(commits.flatMap(c => c.files))),
-      ...commits.flatMap(commit => [
-        this.commitRow(t, commit),
-        ...(this.expanded.has(commit.sha) ? commit.files.map(file => this.fileRow(t, file, commit.sha)) : []),
-      ]),
+      ...this.entries().flatMap(commit => {
+        const rows = [this.commitRow(t, commit)];
+        if (this.shown !== commit.sha) return rows;
+        rows.push(...commit.files.map(file => this.fileRow(t, file, commit.sha)));
+        if (!commit.files.length) rows.push(this.emptyRow(t, "No file changes", 24));
+        if (!commit.sha && this.limited) rows.push(this.emptyRow(t, "Showing the first 1,000 changed files", 24));
+        return rows;
+      }),
       !commits.length && this.emptyRow(t, empty),
       more && this.emptyRow(t, `Showing the newest ${MAX_COMMITS} commits`),
     ].filter(Boolean);
@@ -393,7 +401,8 @@ export class ChangesPanel {
       .child(h_flex().h(bare ? 32 : 42).flex_none().px(14).items_center()
         .when(bare, el => el.text_size(12.5))
         .when(!bare, el => el.border_b(1).border_color(t.border))
-        .child((bare ? div().font_medium() : div().font_semibold()).child("Changes")))
+        .gap(8).child((bare ? div().font_medium() : div().font_semibold()).child("Changes"))
+        .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(this.log?.commits.length ? this.log.title : "")))
       // overflow_y_scrollbar() wraps the list, so its flex sizing never reaches the panel's layout.
       .child(div().flex_1().min_h(44).max_h(rows.length * 28 + 12).relative().border_b(1).border_color(t.border)
         .child(v_flex().id("changes-list").absolute().inset_0().overflow_y_scroll().p(6).children(rows))
