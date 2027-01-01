@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, appHome, checking, closeOverlay, exec, keys, layout, machines, nextCommand, notify, openOverlay, panes, props, run, setAgentOrder, settings, spaces, theme, window } from "herdr";
-import { checkout, backgroundOf, cwdOf, defaultsOf, doWaiting, folderOf, installedAgents, isPage, isPinned, keepSpace, later, leadOf, newSpace, newSession, openPage, pickSpaceFolder, pinned, spaceName, sessionName, statusOf, setDefaults, setFolder, setPinned, tilde } from "./data.js";
+import { checkout, backgroundOf, cwdOf, defaultsOf, doWaiting, folderOf, installedAgents, isPage, isPinned, keepSpace, later, leadOf, newSpace, newSession, openPage, openSettings, pickSpaceFolder, pinned, spaceName, sessionName, statusOf, setDefaults, setFolder, setPinned, tilde } from "./data.js";
 import { CloseDialog, describe, SpacePage, everySession, removeOnceFree } from "./page.js";
 import { closeTab } from "./closing.js";
 import { closePalette, PaletteDialog } from "./palette.js";
@@ -16,7 +16,7 @@ import { hasOwnTree, isFinished, lookUpPrs, prBadge, PrsCard, prWaits } from "./
 import { helperRow, helpersOf } from "./helpers.js";
 import { forkRow, forksOf, isHeld, lookUpForks, nestedIn } from "./forks.js";
 import { lookUpPhone, phoneRow, phoneSessionsOf } from "./phone.js";
-import { hasManager, hasWorkers, isManager, managerOf, managerRow, noteManagers, openManager, startFresh } from "./manager.js";
+import { hasManager, hasWorkers, isManager, managerOf, noteManagers, openManager, startFresh } from "./manager.js";
 import { openStart, StartDialog } from "./start.js";
 import { noteShown, Switcher, switchSession } from "./switcher.js";
 import { Footer, UsageCard } from "./usage-view.js";
@@ -272,7 +272,7 @@ async function command(name) {
   const space = spaces().find(s => s.active);
   const tab = space?.tabs.find(tab => tab.active);
   if (tab && ["close", "settle", "snooze"].includes(name) && isManager(tab))
-    return notify({ title: "The manager stays with its space", body: "Right-click it to start fresh or turn it off." });
+    return notify({ title: "The manager stays with its space", body: "Right-click the space to start it fresh or turn it off." });
   if (tab && name === "close") return isPage(tab) ? closeTab(tab.id) : close(tab.id);
   if (!tab || isPage(tab)) return;
   if (name === "terminal") return toggleTerminal(tab, space);
@@ -282,6 +282,12 @@ async function command(name) {
 }
 
 const managerFailed = e => notify({ title: "Couldn't start the manager", body: String(e.message ?? e), level: "error" });
+
+function turnOff(space) {
+  const tab = managerOf(space);
+  setDefaults(space, { manager: false });
+  if (tab && !tab.settled) settle(tab.id);
+}
 
 const waitsFor = ids => {
   const tab = ids.length === 1 && spaces().flatMap(s => s.tabs).find(tab => tab.id === ids[0]);
@@ -294,6 +300,8 @@ const button = (t, id, name, label, action) => h_flex().id(id).size(22).flex_non
   .text_color(t.dim).hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer().tooltip(label)
   .on_mouse_down("left", stop).on_click((e, cx) => { cx.stop_propagation(); action(e); }).child(icon(name, 14));
 
+// The tallest the space menu gets.
+const SPACE_MENU = 460;
 const COUNT_EVERY = 30_000;
 // How long a manager sits idle before it is stopped. Opening it resumes it.
 const MANAGER_RESTS = 24 * 3_600_000;
@@ -329,7 +337,7 @@ export default class Corral extends View {
         }
       });
     }
-    if (this.part === "page") this.page = new SpacePage(cx);
+    if (this.part === "page" || this.part === "settings") this.page = new SpacePage(cx);
     if (this.part === "close") this.page = new CloseDialog(cx);
     if (this.part === "foot") this.page = new Footer(cx);
     if (this.part === "ask") this.page = new AskPrompt(cx);
@@ -573,14 +581,14 @@ export default class Corral extends View {
 
   header(t, { space, sessions, spaces: under }, open) {
     const hovered = this.hovered === `space-${space.id}`;
-    const on = space.active && space.tabs.some(tab => tab.active && isPage(tab));
+    const own = managerOf(space), on = space.active && space.tabs.some(tab => tab.active && (isPage(tab) || tab.id === own?.id));
     const active = sessions.filter(({ tab }) => !tab.settled && !snoozedUntil(tab)), count = active.filter(({ tab }) => !this.nested.has(tab.id)).length;
-    const all = panes(), manager = managerOf(space), status = URGENCY.find(s => s !== "idle" && active.some(({ tab }) => statusOf(tab, all) === s) || (manager && !manager.settled && statusOf(manager, all) === s)
+    const all = panes(), manager = own, its = manager && !manager.settled ? statusOf(manager, all) : null, status = URGENCY.find(s => s !== "idle" && active.some(({ tab }) => statusOf(tab, all) === s) || its === s
       || (s !== "done" && sessions.some(({ tab }) => (active.some(a => a.tab === tab) || isHeld(tab)) && forksOf(tab).some(fork => fork.status === s))));
     return h_flex().id(`space-${space.id}`).h(30).pl(8).pr(4).gap(8).flex_none().items_center().rounded(7)
       .when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover))).cursor_pointer().tooltip(tilde(folderOf(space)) ?? "No folder chosen yet")
-      .on_hover(this.hover(`space-${space.id}`)).on_click(() => openPage(space))
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); popup({ part: "menu", space: space.id, under }, 360); })
+      .on_hover(this.hover(`space-${space.id}`)).on_click(() => hasManager(space) ? openManager(space).catch(managerFailed) : openSettings(space))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); popup({ part: "menu", space: space.id, under }, SPACE_MENU); })
       .child(badge(space, spaceName(space)))
       .child(div().flex_initial().min_w(0).truncate().text_size(14).font_bold().text_color(t.foreground).child(spaceName(space)))
       .child(h_flex().id(`fold-${space.id}`).size(20).ml(-4).flex_none().items_center().justify_center().rounded(5).text_color(t.dim)
@@ -588,15 +596,10 @@ export default class Corral extends View {
         .on_click((_e, cx) => { cx.stop_propagation(); this.toggle(space.id, cx); }).child(icon(open ? "chevron-down" : "chevron-right", 12).opacity(!open || hovered ? 1 : 0)))
       .child(div().flex_1())
       .when(!open && Boolean(status), el => el.child(mark(status, t)))
+      .when(open && Boolean(WORDS[its]), el => el.child(div().flex_none().text_size(11.5).text_color(t[its]).child(WORDS[its])).child(mark(its, t)))
       .when(!hovered, el => el.child(h_flex().size(22).flex_none().items_center().justify_center().text_size(11.5).text_color(t.dim).child(count ? String(count) : "")))
       .when(hovered, el => el.child(button(t, `space-pin-${space.id}`, isPinned(space) ? "pin-off" : "pin", isPinned(space) ? "Unpin" : "Pin to top", () => setPinned(space, !isPinned(space)))))
-      .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree && this.checkouts[space.id]?.repo ? " in its own worktree" : ""}`), e => e.modifiers.shift ? popup({ part: "menu", space: space.id, under }, 360) : newSession(space))));
-  }
-
-  manager(t, space, all) {
-    const id = `manager-${space.id}`, tab = managerOf(space);
-    return managerRow(t, space, all, { hovered: this.hovered === id, onHover: this.hover(id), activity: tab ? activityOf(tab) : 0,
-      onOpen: () => openManager(space).catch(managerFailed), onMenu: () => popup({ part: "menu", manager: space.id }, 31 * 3 + 12) });
+      .when(hovered, el => el.child(button(t, `space-new-${space.id}`, "plus", (label => space.active ? shortcutTip("new", label) : label)(`New ${defaultsOf(space).agent.name} session${defaultsOf(space).worktree && this.checkouts[space.id]?.repo ? " in its own worktree" : ""}`), e => e.modifiers.shift ? popup({ part: "menu", space: space.id, under }, SPACE_MENU) : newSession(space))));
   }
 
   /** `list` tells apart rows for the same session: it can be under Needs you and its space at once. */
@@ -706,7 +709,7 @@ export default class Corral extends View {
             return [
               ...(i === 0 && isPinned(group.space) ? [h_flex().h(24).px(8).gap(6).flex_none().items_center().text_size(11.5).font_medium().text_color(t.dim).child(icon("pin", 12)).child("Pinned")] : []),
               v_flex().flex_none().rounded(10).bg(t.background).child(v_flex().p(4).rounded(10).bg(`${spaceColor(group.space)}${TINT}`)
-                .child(this.header(t, group, unfolded)).when(hasManager(group.space) && (unfolded || (group.space.active && managerOf(group.space)?.active)), el => el.child(this.manager(t, group.space, all)))
+                .child(this.header(t, group, unfolded))
                 .children(visible(group).flatMap(s => [this.session(t, s, all), ...helpersOf(s.tab, all).map(helper => helperRow(t, s.tab, helper)),
                   ...forksOf(s.tab).map(fork => forkRow(t, s.space, fork, { program: (stoppedAs(s.tab) ?? leadOf(s.tab, all))?.program, hovered: this.hovered === `fork-${fork.short}`, onHover: this.hover(`fork-${fork.short}`) }))]))
                 .when(unfolded, el => el.children(group.spaces.flatMap(id => spaces().filter(s => s.id === id)).flatMap(space => phoneSessionsOf(space)
@@ -775,12 +778,8 @@ export default class Corral extends View {
       const space = spaces().find(s => s.id === manager);
       return space ? [
         ["Start fresh", "square-pen", () => startFresh(space).catch(managerFailed)],
-        ["Manager settings", "settings", () => openPage(space)],
-        ["Turn off for this space", "x", () => {
-          const tab = managerOf(space);
-          setDefaults(space, { manager: false });
-          if (tab && !tab.settled) settle(tab.id);
-        }],
+        ["Settings", "settings", () => openSettings(space)],
+        ["Turn off for this space", "x", () => turnOff(space)],
       ] : [];
     }
     if (ids) return [...waitsFor(ids), ...snoozeTimes()].map(([label, until]) => [label, "clock", () => snooze(ids, until)]);
@@ -807,6 +806,11 @@ export default class Corral extends View {
       ...this.agents.slice(0, 5).map(a => [`New ${a.name} session`, "plus", () => newSession(space, a)]),
       ["New terminal", "terminal", () => newSession(space, null)],
       ...(space.machine ? [] : [["Change folder", "folder", () => pickSpaceFolder(space)]]),
+      ["Settings", "settings", () => openSettings(space)],
+      ...(hasManager(space) ? [
+        ["Start manager fresh", "square-pen", () => startFresh(space).catch(managerFailed)],
+        ["Turn off manager", "x", () => turnOff(space)],
+      ] : []),
       ["Rename", "square-pen", () => run("space.rename", { id: space.id })],
       isPinned(space) ? ["Unpin", "pin-off", () => setPinned(space, false)] : ["Pin to top", "pin", () => setPinned(space, true)],
       ...(idle.length ? [[`Settle ${idle.length} idle session${idle.length === 1 ? "" : "s"}`, "archive", () => {

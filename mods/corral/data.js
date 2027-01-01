@@ -1,6 +1,6 @@
 import { askIn } from "./ask.js";
 import { stoppedAs } from "./stop.js";
-import { appHome, exec, home, knownAgents, notify, panes, pickFolder, readTextFile, run, setShared, shared, spaces, terminals } from "herdr";
+import { appHome, exec, home, knownAgents, notify, openOverlay, panes, pickFolder, readTextFile, run, setShared, shared, spaces, terminals } from "herdr";
 
 const waiting = globalThis[Symbol.for("corral.later")] ??= [];
 
@@ -178,6 +178,9 @@ export function openPage(space) {
   if (page) run("tab.select", { id: page.id });
   else addPage(space);
 }
+
+export const openSettings = space =>
+  openOverlay({ mod: "corral", kind: "dialog", width: 900, height: 0.85, props: { part: "settings", space: space.id } });
 
 const ONLY_COMMANDS = /^(\d+) (?:shell|monitor)s?(?:, \d+ (?:shell|monitor)s?)* still running$/;
 

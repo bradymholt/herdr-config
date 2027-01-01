@@ -38,7 +38,10 @@ export const everySession = machine => spaces().filter(s => s.machine === machin
 const action = (t, id, label, onClick, color) => h_flex().id(id).h(28).px(11).flex_none().items_center().rounded(7).text_size(12.5)
   .bg(color ?? t.hover).text_color(color ? t.background : t.foreground).cursor_pointer().hover(s => s.opacity(0.85)).on_click(onClick).child(label);
 
-/** A space's own page: its sessions and its worktrees. */
+/** Closes the window the page is in, when it is in one. */
+const leave = () => { if (props().overlay) closeOverlay(props().overlay); };
+
+/** A space's settings, sessions and worktrees: in a window, or in a tab when the space has no other. */
 export class SpacePage {
   constructor(cx) {
     this.id = props().space;
@@ -55,9 +58,10 @@ export class SpacePage {
     this.load(cx);
     cx.timer.every(1000, cx => {
       const shown = this.shown();
-      const pane = shown && panes().find(p => p.mod === "corral" && p.focused);
+      const pane = shown && !props().overlay && panes().find(p => p.mod === "corral" && p.focused);
       if (pane && !pane.name) run("pane.rename", { pane: pane.pane, name: "Overview" });
       const removed = shared(REMOVED);
+      if (this.removing?.size) cx.notify();
       if (shown && !this.loading && (!this.wasShown || removed !== this.removed || (folderOf(this.space()) ?? this.folder) !== this.folder)) {
         this.removed = removed;
         this.load(cx);
@@ -70,7 +74,7 @@ export class SpacePage {
 
   space() { return spaces().find(s => s.id === this.id); }
 
-  shown() { return Boolean(this.space()?.active && this.space().tabs.find(tab => tab.active && isPage(tab))); }
+  shown() { return Boolean(props().overlay || (this.space()?.active && this.space().tabs.find(tab => tab.active && isPage(tab)))); }
 
   load(cx) {
     const space = this.space();
@@ -107,7 +111,8 @@ export class SpacePage {
     this.removing = new Set(chosen.map(tree => tree.path));
     this.errors = {};
     cx.notify();
-    cx.spawn(async cx => {
+    // Closing the window would cancel it halfway.
+    later(async () => {
       const sessions = await describe(everySession(space.machine));
       for (const tree of chosen) {
         const error = await removeWorktree(tree, this.trees[0].path, space.machine, sessions, accepted[tree.path] ?? null).catch(e => String(e.message ?? e));
@@ -115,9 +120,8 @@ export class SpacePage {
         else this.trees = this.trees.filter(other => other !== tree);
         this.picked.delete(tree.path);
         this.removing.delete(tree.path);
-        cx.notify();
       }
-      this.load(cx);
+      setShared(REMOVED, Date.now());
     });
   }
 
@@ -131,7 +135,7 @@ export class SpacePage {
     const place = this.places[tab.id] ?? null;
     const status = WORDS[tab.status] ?? (tab.settled ? "Settled" : snoozedUntil(tab) ? "Snoozed" : null);
     return h_flex().id(`page-session-${tab.id}`).h(36).px(10).gap(10).flex_none().items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
-      .on_click(() => run("tab.select", { id: tab.id }))
+      .on_click(() => { leave(); run("tab.select", { id: tab.id }); })
       .child(programIcon(stoppedAs(tab)?.program ?? lead?.program, t))
       .child(div().flex_1().min_w(0).truncate().text_color(tab.settled ? t.muted : t.foreground).child(sessionName(tab, lead)))
       .when(Boolean(place), el => el.child(h_flex().flex_none().gap(5).items_center().text_size(12).text_color(t.dim)
@@ -168,6 +172,7 @@ export class SpacePage {
       .when(this.hovered === tree.path && !tree.gone && !removing, el => el.child(action(t, `start-${tree.path}`, "New session here", (_e, cx) => {
         cx.stop_propagation();
         run("tab.new", { space: this.id, folder: tree.path, argv: commandOf(this.space()) });
+        leave();
       })))
       .child(v_flex().flex_none().max_w(260).items_end()
         .child(div().max_w(260).truncate().tooltip(state).text_size(12).text_color(error ? t.blocked : safe ? t.ansi2 : free ? t.ansi3 : t.muted).child(state))
@@ -270,7 +275,7 @@ export class SpacePage {
           .child(v_flex().flex_1().min_w(0).gap(3)
             .child(div().truncate().text_size(20).font_semibold().child(spaceName(space)))
             .child(div().truncate().text_size(12.5).text_color(t.muted).child([tilde(this.folder) ?? "No folder chosen yet", branch, space.machine].filter(Boolean).join(" · "))))
-          .child(action(t, "page-new", "New session", () => newSession(space), t.foreground)))
+          .child(action(t, "page-new", "New session", () => { later(() => newSession(space)); leave(); }, t.foreground)))
         .child(h_flex().w_full().flex_wrap().items_start().gap(24)
           .child(this.settings(t, space))
           .child(v_flex().flex_1().min_w(380).gap(22)

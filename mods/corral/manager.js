@@ -1,8 +1,5 @@
-import { div, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
 import { appHome, panes, run, setShared, shared, spaces, terminals } from "herdr";
-import { commandOf, defaultsOf, folderOf, leadOf, startFolder, statusOf } from "./data.js";
-import { ago, mark, spaceColor, WORDS } from "./parts.js";
+import { commandOf, defaultsOf, folderOf, leadOf, startFolder } from "./data.js";
 import { commandIn, restart } from "./stop.js";
 
 // The tab of each space's manager: { [space id]: tab id }.
@@ -66,20 +63,4 @@ export async function startFresh(space) {
   startedAt.set(space.id, Date.now());
   await begin(space, tab);
   run("tab.select", { id: tab.id });
-}
-
-/** The first row of a space. It has no color until it is used, and the most when it works or waits for the person. */
-export function managerRow(t, space, all, { hovered, onHover, onMenu, onOpen, activity }) {
-  const tab = managerOf(space), color = spaceColor(space);
-  const on = Boolean(tab?.active && space.active);
-  const status = tab && !tab.settled ? statusOf(tab, all) : null, live = Boolean(WORDS[status]);
-  const [fill, edge] = on ? ["3d", "a6"] : live ? ["1c", "4d"] : tab ? ["12", "00"] : ["00", "00"];
-  return h_flex().id(`manager-${space.id}`).h(30).mt(2).mb(6).pl(7).pr(7).gap(8).flex_none().items_center().rounded(7).cursor_pointer()
-    .border(1).border_color(`${color}${edge}`).bg(`${color}${fill}`).when(!on, el => el.hover(s => s.bg(t.hover)))
-    .tooltip("Tell it what you want changed. It starts a session for each change and follows them")
-    .on_hover(onHover).on_click(onOpen).on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); onMenu(); })
-    .child(svg("mods/corral/manager/icon.svg").size(14).flex_none().text_color(tab ? color : t.dim))
-    .child(div().flex_1().min_w(0).truncate().text_color(on || live || hovered ? t.foreground : tab ? t.muted : t.dim).when(on || live, el => el.font_medium()).child("Manager"))
-    .when(live, el => el.child(div().flex_none().text_size(11.5).text_color(t[status]).child(WORDS[status])).child(mark(status, t)))
-    .when(Boolean(tab) && !live && !on && activity > 0, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(ago(activity))));
 }
