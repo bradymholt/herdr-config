@@ -11,6 +11,7 @@ const BASES = ["main", "master", "develop"];
 const MAX_COMMITS = 50;
 const MAX_FILES = 1000;
 const MAX_COUNTED = 100;
+const READS = 10;
 
 function location() {
   const space = spaces().find(s => s.active), f = focused();
@@ -76,33 +77,35 @@ function parseLog(out) {
 }
 
 async function workingFiles(git, root, on) {
-  const status = await git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]);
+  const [status, head] = await Promise.all([
+    git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]),
+    git(["rev-parse", "--verify", "-q", "HEAD"]),
+  ]);
   if (status.code !== 0) throw new Error(status.stderr);
   const entries = status.stdout.split("\0").filter(Boolean), shown = entries.slice(0, MAX_FILES);
   const tracked = shown.some(entry => !entry.startsWith("??"));
-  const hasHead = (await git(["rev-parse", "--verify", "-q", "HEAD"])).code === 0;
+  const hasHead = head.code === 0;
   const stats = new Map();
   const diffs = !tracked ? [] : hasHead ? [["HEAD"]] : [["--cached"], []];
-  for (const args of diffs) {
-    const result = await git(["diff", ...args, "--numstat", "-z", "--no-renames"]);
+  for (const result of await Promise.all(diffs.map(args => git(["diff", ...args, "--numstat", "-z", "--no-renames"])))) {
     if (result.code !== 0) throw new Error(result.stderr);
     for (const stat of result.stdout.split("\0").map(numstat).filter(Boolean)) {
       const old = stats.get(stat.path);
       stats.set(stat.path, old ? { ...stat, add: old.add + stat.add, del: old.del + stat.del } : stat);
     }
   }
-  let counted = 0;
-  const files = [];
-  for (const entry of shown) {
+  const files = shown.map(entry => {
     const xy = entry.slice(0, 2), path = entry.slice(3), fresh = xy === "??";
     const conflict = xy.includes("U") || xy === "AA" || xy === "DD";
     const status = conflict ? "U" : xy.includes("D") ? "D" : fresh || xy.includes("A") ? "A" : "M";
-    const file = { add: 0, del: 0, ...stats.get(path), path, status, fresh: fresh || (!hasHead && status === "A") };
-    if (file.fresh && counted++ < MAX_COUNTED) {
-      const text = await readTextFile(`${root}/${path}`, { on }).catch(() => null);
+    return { add: 0, del: 0, ...stats.get(path), path, status, fresh: fresh || (!hasHead && status === "A") };
+  });
+  const uncounted = files.filter(file => file.fresh).slice(0, MAX_COUNTED);
+  for (let i = 0; i < uncounted.length; i += READS) {
+    await Promise.all(uncounted.slice(i, i + READS).map(async file => {
+      const text = await readTextFile(`${root}/${file.path}`, { on }).catch(() => null);
       if (text !== null && !text.includes("\0")) file.add = countLines(text);
-    }
-    files.push(file);
+    }));
   }
   return { files, hasHead, limited: entries.length > MAX_FILES };
 }
@@ -116,8 +119,12 @@ async function commitRange(git) {
     const r = await git(args);
     return r.code === 0 ? r.stdout.trim() : "";
   };
-  const branch = await out(["symbolic-ref", "-q", "--short", "HEAD"]);
-  const head = (await out(["symbolic-ref", "-q", "refs/remotes/origin/HEAD"])).replace("refs/remotes/origin/", "");
+  const [branch, originHead, sha] = await Promise.all([
+    out(["symbolic-ref", "-q", "--short", "HEAD"]),
+    out(["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]),
+    out(["rev-parse", "HEAD"]),
+  ]);
+  const head = originHead.replace("refs/remotes/origin/", "");
   const names = [...new Set([head, ...BASES].filter(Boolean))];
   const unpushed = async () => {
     const upstream = await out(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])
@@ -129,10 +136,17 @@ async function commitRange(git) {
   if (names.includes(branch)) return unpushed();
   const patterns = names.flatMap(name => [`refs/heads/${name}`, `refs/remotes/origin/${name}`]);
   const refs = (await out(["for-each-ref", "--format=%(refname)", ...patterns])).split("\n").filter(Boolean);
-  let base = null;
-  for (const ref of patterns.filter(p => refs.includes(p))) {
+  // A base that merged this branch has HEAD off its first-parent line, and would list no commits.
+  const candidates = await Promise.all(patterns.filter(p => refs.includes(p)).map(async ref => {
     const count = Number(await out(["rev-list", "--count", "--no-merges", `${ref}..HEAD`]) || Infinity);
-    if (!base || count < base.count) base = { ref, count };
+    if (count) return { ref, count };
+    const newer = await out(["log", "--first-parent", "--format=%P", `HEAD..${ref}`]);
+    return { ref, count, merged: Boolean(newer) && newer.split("\n").pop().split(" ")[0] !== sha };
+  }));
+  const open = candidates.filter(c => !c.merged);
+  let base = null;
+  for (const candidate of open.length ? open : candidates) {
+    if (!base || candidate.count < base.count) base = candidate;
   }
   if (!base) return unpushed();
   const name = base.ref.replace(/^refs\/(heads|remotes)\//, "");
@@ -140,12 +154,18 @@ async function commitRange(git) {
 }
 
 async function committed(git, hasHead) {
-  const { range, title, empty } = hasHead ? await commitRange(git) : { range: null, title: "Commits", empty: "No commits yet" };
-  if (!range) return { commits: [], title, empty, more: false };
-  const log = await git(["log", "--no-merges", `-${MAX_COMMITS + 1}`, ...PLAIN, "--raw", "--numstat", "-z", "--format=%x01%h%x00%s%x00%ar", range, "--"]);
-  if (log.code !== 0) throw new Error(log.stderr);
-  const all = parseLog(log.stdout);
-  return { commits: all.slice(0, MAX_COMMITS), title, empty, more: all.length > MAX_COMMITS };
+  if (!hasHead) return { commits: [], title: "Commits", empty: "No commits yet", more: false };
+  try {
+    const { range, title, empty } = await commitRange(git);
+    if (!range) return { commits: [], title, empty, more: false };
+    const log = await git(["log", "--no-merges", `-${MAX_COMMITS + 1}`, ...PLAIN, "--raw", "--numstat", "-z", "--format=%x01%h%x00%s%x00%ar", range, "--"]);
+    if (log.code !== 0) throw new Error(log.stderr);
+    const all = parseLog(log.stdout);
+    return { commits: all.slice(0, MAX_COMMITS), title, empty, more: all.length > MAX_COMMITS };
+  } catch (e) {
+    console.log(`corral: changes: ${e}`);
+    return { commits: [], title: "Commits", empty: "Couldn't list the commits", more: false };
+  }
 }
 
 export class ChangesPanel {
@@ -179,14 +199,14 @@ export class ChangesPanel {
   refreshIfDue(cx) {
     const key = keyOf();
     if (key !== this.context?.key) {
-      this.reset({ key, ...location(), due: 0, dirty: false });
+      this.reset({ key, ...location(), due: 0, dirty: false, stale: false });
       this.message = ""; this.input.set_value("");
       cx.notify();
     }
     const context = this.context;
     if (window()?.active === false && context.loaded) return;
     if (context.loading || this.busy) return;
-    if (Date.now() >= context.due || (context.dirty && Date.now() >= context.quiet)) this.refresh(cx);
+    if (context.stale || Date.now() >= context.due || (context.dirty && Date.now() >= context.quiet)) this.refresh(cx);
   }
 
   // One visit to a folder: results from an earlier visit to the same folder are stale too.
@@ -209,7 +229,7 @@ export class ChangesPanel {
 
   refresh(cx) {
     const context = this.context, { cwd, on } = context, started = Date.now();
-    context.dirty = false;
+    context.dirty = context.stale = false;
     if (!cwd) { context.due = started + 10_000; return; }
     context.loading = true;
     cx.spawn(async cx => {
@@ -313,7 +333,7 @@ export class ChangesPanel {
 
   commit(cx) {
     const context = this.context;
-    if (!this.message.trim() || !this.root || this.busy || context.loading || context.key !== keyOf()) return;
+    if (!this.message.trim() || !this.root || this.busy || context.key !== keyOf()) return;
     const root = this.root, on = this.on, message = this.message.trim();
     this.busy = true; this.note = null;
     cx.spawn(async cx => {
@@ -324,7 +344,7 @@ export class ChangesPanel {
         }
         if (this.current(context)) { this.message = ""; this.input.set_value(""); }
       } catch (e) { if (this.current(context)) this.note = `Commit failed: ${e}`; }
-      finally { this.busy = false; context.due = 0; cx.notify(); }
+      finally { this.busy = false; context.stale = true; cx.notify(); }
     });
     cx.notify();
   }
@@ -368,9 +388,9 @@ export class ChangesPanel {
       ...this.entries().flatMap(commit => {
         const rows = [this.commitRow(t, commit)];
         if (this.shown !== commit.sha) return rows;
-        rows.push(...commit.files.map(file => this.fileRow(t, file, commit.sha)));
+        rows.push(...commit.files.slice(0, MAX_FILES).map(file => this.fileRow(t, file, commit.sha)));
         if (!commit.files.length) rows.push(this.emptyRow(t, "No file changes", 24));
-        if (!commit.sha && this.limited) rows.push(this.emptyRow(t, "Showing the first 1,000 changed files", 24));
+        if (commit.files.length > MAX_FILES || (!commit.sha && this.limited)) rows.push(this.emptyRow(t, "Showing the first 1,000 changed files", 24));
         return rows;
       }),
       !commits.length && this.emptyRow(t, empty),
