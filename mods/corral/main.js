@@ -798,7 +798,7 @@ export default class Corral extends View {
     if (!space) return [];
     if (models) {
       const { [agent]: chosen, ...others } = defaultsOf(space).models;
-      const pick = model => () => setDefaults(space, { models: model ? { ...others, [agent]: model } : others });
+      const pick = model => () => setDefaults(space, { models: { ...others, [agent]: model } });
       return [["Default", chosen ? null : "check", pick(null)], ...models.map(m => [m.name, m.id === chosen?.id ? "check" : null, pick(m)])];
     }
     const under = props().under ?? [space.id], idle = idleIn(under);

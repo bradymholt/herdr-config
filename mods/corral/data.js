@@ -56,16 +56,18 @@ export async function checkout(cwd, on) {
 
 const DEFAULTS = "corral.defaults";
 const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"] };
+const MANAGER_MODEL = { id: "sonnet", name: "Sonnet" };
 // Herdr lists these too. Antigravity's CLI replaced Gemini's.
 const NOT_OFFERED = ["gemini", "amp"];
 
 /**
- * A space's settings: the { agent, worktree } its + starts, each agent's model ({ [agent.key]: { id, name } }),
+ * A space's settings: the { agent, worktree } its + starts, each agent's model ({ [agent.key]: { id, name } }, null: the agent's own default),
  * and the hours after which a quiet session settles and a settled one closes (0: never),
  * and whether that also removes its worktree when nothing in it is unsaved.
  */
 export const defaultsOf = space => {
   const saved = { agent: CLAUDE, worktree: true, models: {}, settleAfter: 0, closeAfter: 168, removeTrees: true, ...shared(DEFAULTS)?.[space.id] };
+  saved.models = { manager: MANAGER_MODEL, ...saved.models };
   return NOT_OFFERED.includes(saved.agent.key) ? { ...saved, agent: CLAUDE } : saved;
 };
 export const setDefaults = (space, change) =>
