@@ -26,21 +26,24 @@ def alive(pid):
 
 
 def name_of(id):
-    """Its title, or else the last thing it was asked."""
+    """Its title, or else the first thing it was asked."""
     found = {}
     for path in glob.glob(f"{HOME}/projects/*/{id}.jsonl"):
         with open(path, "rb") as f:
+            asked = next((line for line in f if b'"last-prompt"' in line), None)
+            if asked:
+                found["lastPrompt"] = json.loads(asked).get("lastPrompt")
             f.seek(max(0, os.path.getsize(path) - TAIL))
             for line in f:
-                if b'-title"' in line or b'"last-prompt"' in line:
+                if b'-title"' in line:
                     try:
                         entry = json.loads(line)
                     except ValueError:
                         continue
-                    for key in ("customTitle", "aiTitle", "lastPrompt"):
+                    for key in ("customTitle", "aiTitle"):
                         if entry.get(key):
                             found[key] = entry[key]
-    name = found.get("customTitle") or found.get("aiTitle") or found.get("lastPrompt") or "New session"
+    name = found.get("customTitle") or found.get("aiTitle") or found.get("lastPrompt") or ""
     return " ".join(name.split())[:120]
 
 

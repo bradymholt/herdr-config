@@ -39,14 +39,14 @@ export async function lookUpPhone() {
 }
 
 /** Moves a session into a tab. Its copy on the phone ends first, since two can't see each other's work. */
-async function takeOver({ id, cwd }, space) {
+async function takeOver({ id, name, cwd }, space) {
   await script(["take", id], space.machine ?? undefined);
   setShared(PHONE, { ...shared(PHONE), [space.id]: phoneSessionsOf(space).filter(s => s.id !== id) });
-  run("tab.new", { space: space.id, folder: cwd, argv: resumeArgv("claude", id) });
+  run("tab.new", { space: space.id, folder: cwd, argv: [...resumeArgv("claude", id), ...(name ? [`--name=${name}`] : [])] });
 }
 
 export function phoneRow(t, space, session, { hovered, onHover }) {
-  const { id, name, status, url } = session;
+  const { id, status, url } = session, name = session.name || "New session";
   const busy = status !== "idle";
   return h_flex().id(`phone-${id}`).h(28).pl(8).pr(4).mb(1).gap(7).flex_none().items_center().rounded(7).cursor_pointer()
     .text_color(t.foreground).hover(s => s.bg(t.hover)).on_hover(onHover)
