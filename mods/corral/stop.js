@@ -26,6 +26,8 @@ export const machineReady = id => {
 
 const quote = s => /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`;
 
+export const commandIn = (folder, argv) => `cd ${quote(folder)} && ${argv.map(quote).join(" ")}`;
+
 async function resumeCommand(program, foreground, on) {
   if (!program.agent) return null;
   const { argv, cwd } = foreground;
@@ -34,8 +36,8 @@ async function resumeCommand(program, foreground, on) {
   // A fork is open here. It runs on in the background.
   if (argv[1] === "attach") command = argv;
   else if (program.key === "claude") {
-    const at = argv.indexOf("--model");
-    command = [...(id ? resumeArgv("claude", id) : ["claude"]), ...(at > 0 ? argv.slice(at, at + 2) : [])];
+    const kept = ["--model", "--append-system-prompt-file"].map(flag => argv.indexOf(flag)).filter(at => at > 0);
+    command = [...(id ? resumeArgv("claude", id) : ["claude"]), ...kept.flatMap(at => argv.slice(at, at + 2))];
   } else if (id) command = resumeArgv(program.key, id);
   else if (program.key === "codex") command = ["codex", "resume"];
   // Its worktree may be removed by then.
@@ -63,6 +65,17 @@ export async function stop(id, name) {
     resume: running.filter(r => r.command).map(({ terminal, command }) => ({ terminal, command })),
   } });
   await exec("kill", ["-TERM", ...running.map(r => String(r.pid))], { on: space.machine });
+}
+
+/** Ends what a session runs, if anything, and has `command` typed in its shell once it is open. */
+export async function restart(id, name, command) {
+  const { space } = find(id) ?? {};
+  const mine = panes().filter(p => p.tab === id && p.terminal), lead = mine.find(p => p.program.agent) ?? mine[0];
+  if (!lead) return;
+  const info = lead.program.shell ? null : JSON.parse((await hc(["get", lead.terminal, "--json"])).stdout);
+  if (info && (!info.foreground || info.foreground.pid === info.pid)) throw new Error("It has no shell to start again in");
+  setShared(STOPPED, { ...shared(STOPPED), [id]: { name, program: lead.program, cwd: lead.cwd, resume: [{ terminal: lead.terminal, command }] } });
+  if (info) await exec("kill", ["-TERM", String(info.foreground.pid)], { on: space.machine });
 }
 
 const RETRY_AFTER = 5000;

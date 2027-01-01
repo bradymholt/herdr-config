@@ -55,7 +55,7 @@ export async function checkout(cwd, on) {
 }
 
 const DEFAULTS = "corral.defaults";
-export const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"] };
+const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"] };
 // Herdr lists these too. Antigravity's CLI replaced Gemini's.
 const NOT_OFFERED = ["gemini", "amp"];
 

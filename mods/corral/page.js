@@ -1,9 +1,9 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, exec, notify, openOverlay, panes, props, run, setShared, shared, spaces } from "herdr";
+import { closeOverlay, exec, openOverlay, panes, props, run, setShared, shared, spaces } from "herdr";
 import { closeTab } from "./closing.js";
 import { commandOf, cwdOf, defaultsOf, folderOf, installedAgents, isPage, later, leadOf, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, tilde } from "./data.js";
-import { managerOf, openManager } from "./manager.js";
+import { hasManager, isManager, MANAGER } from "./manager.js";
 import { snoozedUntil } from "./snooze.js";
 import { stoppedAs } from "./stop.js";
 import { icon, mark, programIcon, WORDS } from "./parts.js";
@@ -140,13 +140,6 @@ export class SpacePage {
       .when(Boolean(WORDS[tab.status]), el => el.child(mark(tab.status, t)));
   }
 
-  managerSection(t, space, tab, all) {
-    return v_flex().child(this.heading(t, "Manager", 0,
-      ...(tab ? [] : [action(t, "manager-start", "Start manager", () => openManager(space).catch(e => notify({ title: "Couldn't start the manager", body: String(e.message ?? e), level: "error" })))])))
-      .child(tab ? this.session(t, { tab, space }, all)
-        : div().px(10).text_color(t.dim).child("One chat that starts a session for each change and follows them"));
-  }
-
   worktree(t, tree) {
     const found = this.found[tree.path];
     const removing = this.removing?.has(tree.path);
@@ -225,6 +218,10 @@ export class SpacePage {
     const title = (name, note) => v_flex().gap(1).child(div().font_medium().child(name)).child(div().text_size(11.5).text_color(t.dim).child(note));
     const choice = (id, label, on, choose) => h_flex().id(id).h(26).px(9).flex_none().items_center().rounded(6).border(1).cursor_pointer().text_size(12.5)
       .border_color(on ? t.accent : t.border).text_color(on ? t.foreground : t.muted).hover(s => s.bg(t.hover)).on_click(choose).child(label);
+    const model = a => h_flex().id(`model-${a.key}`).h(24).max_w(130).px(7).gap(4).items_center().rounded(6).text_size(12).text_color(t.muted)
+      .hover(s => s.bg(t.selected).text_color(t.foreground)).tooltip(`Model for ${a === MANAGER ? "the manager" : a.name}`).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); this.chooseModel(a); })
+      .child(div().min_w(0).truncate().child(models[a.key]?.name ?? "Default")).child(icon("chevron-down", 11));
     const agentRow = a => {
       const on = a.key === agent.key;
       return h_flex().id(`agent-${a.key}`).h(32).pl(8).pr(4).gap(9).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
@@ -232,17 +229,19 @@ export class SpacePage {
         .child(h_flex().size(14).flex_none().items_center().justify_center().rounded(7).border(1).border_color(on ? t.accent : t.input)
           .when(on, el => el.child(div().size(6).rounded(3).bg(t.accent))))
         .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(a.name))
-        .when(hasModels(a), el => el.child(h_flex().id(`model-${a.key}`).h(24).max_w(130).px(7).gap(4).items_center().rounded(6).text_size(12).text_color(t.muted)
-          .hover(s => s.bg(t.selected).text_color(t.foreground)).tooltip(`Model for ${a.name}`).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click((_e, cx) => { cx.stop_propagation(); this.chooseModel(a); })
-          .child(div().min_w(0).truncate().child(models[a.key]?.name ?? "Default")).child(icon("chevron-down", 11))));
+        .when(hasModels(a), el => el.child(model(a)));
     };
     return v_flex().w(SETTINGS_WIDTH).flex_none().p(14).gap(18).rounded(10).border(1).border_color(t.border)
       .when(!space.machine, el => el.child(v_flex().gap(8).child(title("Folder", "Where new sessions start"))
         .child(h_flex().id("space-folder").h(30).px(9).gap(8).items_center().rounded(6).border(1).border_color(t.border).cursor_pointer()
           .text_size(12.5).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("Change folder").on_click(() => pickSpaceFolder(space))
           .child(icon("folder", 13)).child(div().flex_1().min_w(0).truncate().child(tilde(folderOf(space) ?? this.folder) ?? "Choose a folder")))))
-      .child(v_flex().gap(8).child(title("New sessions", "The agent and model that + starts")).child(v_flex().mx(-6).children(agents.map(agentRow))))
+      .when(!space.machine, el => el.child(v_flex().gap(8).child(title("Manager", "One chat that hands out the work and follows it"))
+        .child(h_flex().gap(6).child(choice("manager-off", "Off", !hasManager(space), () => setDefaults(space, { manager: false })))
+          .child(choice("manager-on", "On", hasManager(space), () => setDefaults(space, { manager: true })))
+          .child(div().flex_1()).when(hasManager(space), el => el.child(model(MANAGER))))
+        .when(hasManager(space), el => el.child(div().text_size(11.5).text_color(t.dim).child("A new model applies once it starts fresh")))))
+      .child(v_flex().gap(8).child(title("New sessions", space.machine ? "The agent and model that + starts" : "The agent and model that + and the manager start")).child(v_flex().mx(-6).children(agents.map(agentRow))))
       .when(Boolean(this.trees), el => el.child(v_flex().gap(8).child(title("Own worktree", "Start each in a separate copy and branch"))
         .child(h_flex().gap(6).child(choice("worktree-off", "Off", !worktree, () => setDefaults(space, { worktree: false })))
           .child(choice("worktree-on", "On", worktree, () => setDefaults(space, { worktree: true }))))))
@@ -262,8 +261,7 @@ export class SpacePage {
     if (!space) return div().size_full().bg(t.background);
     const all = panes();
     const paths = new Set(this.trees?.map(tree => tree.path));
-    const manager = space.machine ? null : managerOf(space);
-    const sessions = everySession(space.machine).filter(s => s.space.id === this.id || paths.has(folderOf(s.space))).filter(s => s.tab.id !== manager?.id)
+    const sessions = everySession(space.machine).filter(s => s.space.id === this.id || paths.has(folderOf(s.space))).filter(s => !isManager(s.tab))
       .sort((a, b) => Number(a.tab.settled) - Number(b.tab.settled));
     const branch = this.trees?.[0]?.branch;
     return v_flex().id("space-page").size_full().bg(t.background).overflow_y_scrollbar().mode("hover").items_center().text_size(13).text_color(t.foreground)
@@ -276,7 +274,6 @@ export class SpacePage {
         .child(h_flex().w_full().flex_wrap().items_start().gap(24)
           .child(this.settings(t, space))
           .child(v_flex().flex_1().min_w(380).gap(22)
-            .when(!space.machine, el => el.child(this.managerSection(t, space, manager, all)))
             .child(v_flex().child(this.heading(t, "Sessions", sessions.length))
               .children(sessions.length ? sessions.map(s => this.session(t, s, all)) : [div().px(10).text_color(t.dim).child("None right now")]))
             .child(v_flex().children(this.worktreeSection(t))))));

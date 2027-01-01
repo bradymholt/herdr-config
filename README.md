@@ -8,9 +8,8 @@ Corral, my layout for the [Herdr](https://herdr.dev) macOS app: a sidebar that g
 
 Then choose the `corral` layout in Herdr's settings. Anything `link` replaces is kept in `~/.config/herdr-app/replaced`.
 
-- `mods/corral`: the sidebar, space pages, snooze and settle, usage, a ⌘K window for commands, sessions and past conversations, and a Chrome window shared with Claude
+- `mods/corral`: the sidebar, a manager in each space that starts a session for each change and follows them, space pages, snooze and settle, usage, a ⌘K window for commands, sessions and past conversations, and a Chrome window shared with Claude
 - `mods/corral-toast`: Herdr's notifications, plus the one with a Run button. `toast.js` is an unmodified copy of Herdr's own, under its Apache 2.0 license
-- `skills/manager`: the Claude Code skill behind a space's manager, a chat that starts a session for each change and follows them. Start it from the space's page
 - `layouts/corral.json`: the window layout that uses them
 - `keys.json`: shortcuts
 - `programs.json`: program icons

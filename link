@@ -10,10 +10,3 @@ for item in mods/corral mods/corral-toast layouts/corral.json keys.json programs
   fi
   ln -sfn "$repo/$item" "$app/$item"
 done
-skills=$HOME/.claude/skills
-if [ -e "$skills/manager" ] && [ ! -L "$skills/manager" ]; then
-  echo "Left $skills/manager alone: it isn't a link" >&2
-else
-  mkdir -p "$skills"
-  ln -sfn "$repo/skills/manager" "$skills/manager"
-fi

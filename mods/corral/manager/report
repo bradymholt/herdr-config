@@ -1,0 +1,8 @@
+#!/bin/sh
+# report <terminal> <message>: tells a manager something, unless it is stopped. Its shell would run the message.
+[ $# -eq 2 ] || { echo "usage: report <terminal> <message>" >&2; exit 2; }
+if hc get "$1" --json | python3 -c 'import json, sys; sys.exit(not json.load(sys.stdin).get("status"))'; then
+  exec hc send "$1" "$2"
+fi
+echo "The manager isn't running. Tell the user here instead." >&2
+exit 1
