@@ -7,6 +7,7 @@ import { closeTab } from "./closing.js";
 import { closePalette, PaletteDialog } from "./palette.js";
 import { ago, badge, formatShortcut, icon, mark, programIcon, spaceColor, WORDS } from "./parts.js";
 import { AddSpaceDialog } from "./add.js";
+import { ChangesPanel } from "./changes.js";
 import { askIn, AskPrompt, Asks, isPrivate, setPrivate, shellFor } from "./ask.js";
 import { FindDialog } from "./find.js";
 import { awaitsPr, checkSnoozed, setSnoozed, snoozedUntil, snoozeLabel, snoozeTimes, wake } from "./snooze.js";
@@ -348,6 +349,7 @@ export default class Corral extends View {
     if (this.part === "switcher") this.page = new Switcher(cx);
     if (this.part === "start") this.page = new StartDialog(cx);
     if (this.part === "find") this.page = new FindDialog(cx);
+    if (this.part === "changes") this.page = new ChangesPanel(cx);
     if (this.part === "usage-card") this.page = new UsageCard();
     if (this.part !== "list") return;
     this.checkouts = {};
