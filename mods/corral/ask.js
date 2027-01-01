@@ -1,4 +1,6 @@
-import { appHome, exec, hc, home, notify, panes, readTextFile, run, setShared, shared, spaces, watchFolder, window } from "herdr";
+import { div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { appHome, closeOverlay, exec, hc, home, notify, openOverlay, panes, props, readTextFile, run, setShared, shared, spaces, watchFolder, window } from "herdr";
 import { leadOf, sessionName } from "./data.js";
 
 // { [tab id]: { id, command, at } }: what Claude has asked the person to run.
@@ -44,10 +46,10 @@ async function freeTerminal(cx, tab, { open, folder }) {
   throw new Error("The terminal didn't start");
 }
 
-// Shared with the corral-toast mod: when each request was last on screen, and the answers clicked.
+// Shared between this mod's blocks: when each request was last on screen, and the answers clicked.
 const asking = globalThis[Symbol.for("corral.asks")] ??= { shown: new Map(), answers: [] };
 
-/** Posts Claude's requests to run a command as notifications, and carries out the answers. */
+/** Shows Claude's requests to run a command, and carries out the answers. */
 export class Asks {
   /** `open(beside, folder)` starts a terminal in the shown session, `folderFor(tab, space)` says where, `reveal(tab, pane)` shows one. */
   constructor(cx, actions) {
@@ -73,7 +75,7 @@ export class Asks {
     if (JSON.stringify(asks) !== JSON.stringify(shared(ASKS) ?? {})) setShared(ASKS, asks);
   }
 
-  /** Shows a request while its session is on screen, until it is answered, again if its notification went away. */
+  /** Shows a request while its session is on screen, until it is answered, again if its prompt went away. */
   post() {
     const asks = Object.entries(shared(ASKS) ?? {});
     for (const id of asking.shown.keys()) if (!asks.some(([, ask]) => ask.id === id)) asking.shown.delete(id);
@@ -82,7 +84,10 @@ export class Asks {
     if (!ask || Date.now() - (asking.shown.get(ask.id) ?? 0) < 2000) return;
     asking.shown.set(ask.id, Date.now());
     const session = sessionName(tab, leadOf(tab, panes()));
-    notify({ title: `Run for ${session}?`, body: ask.command, timeout: 86_400_000, action: { name: "corral.ask", args: { id: ask.id, tab: tab.id, command: ask.command, session } } });
+    // Herdr's notifications have a fixed size, too small for a long command.
+    // No key: a remembered spot could leave the buttons of a taller prompt below the window's edge.
+    if (this.prompt) closeOverlay(this.prompt);
+    this.prompt = openOverlay({ mod: "corral", kind: "window", width: 600, props: { part: "ask", id: ask.id, tab: tab.id, command: ask.command, session } });
   }
 
   async answer(cx, id, tabId, answer) {
@@ -110,5 +115,43 @@ export class Asks {
     } finally {
       await this.look();
     }
+  }
+}
+
+/** The prompt for one request: the whole command, with Dismiss and Run. */
+export class AskPrompt {
+  constructor(cx) {
+    this.ask = props();
+    const { id, tab, overlay } = this.ask;
+    asking.shown.set(id, Date.now());
+    cx.timer.every(250, () => {
+      const onScreen = spaces().some(space => space.active && space.tabs.some(other => other.active && other.id === tab));
+      if (onScreen && shared(ASKS)?.[tab]?.id === id) return asking.shown.set(id, Date.now());
+      // So that it comes back at once with its session.
+      asking.shown.delete(id);
+      closeOverlay(overlay);
+    });
+  }
+
+  render(t) {
+    const { id, tab, command, session } = this.ask;
+    const button = (label, main, answer) => h_flex().id(`ask-${answer}`).h(24).px(11).flex_none().items_center().rounded(6).cursor_pointer().text_size(12)
+      .bg(main ? t.accent : t.hover).text_color(main ? t.background : t.foreground).hover(s => s.opacity(0.85))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        if (this.answered) return;
+        this.answered = true;
+        asking.answers.push({ id, tab, answer });
+        cx.notify();
+      }).child(label);
+    return v_flex().id("ask").w_full().px(14).py(11).gap(10).bg(t.popover)
+      .child(v_flex().max_h(300).child(v_flex().id("ask-command").min_h(0).overflow_y_scrollbar().mode("always")
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .child(div().w_full().flex_none().pr(10).font_family("JetBrains Mono").text_size(12).line_height(1.4).text_color(t.foreground).child(command))))
+      .child(h_flex().flex_none().gap(8).items_center()
+        .child(div().size(7).rounded(4).flex_none().bg(t.blocked))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(session))
+        .child(button("Dismiss", false, "dismiss")).child(button(this.answered ? "…" : "Run", true, "run")));
   }
 }

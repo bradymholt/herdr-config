@@ -7,7 +7,7 @@ import { closeTab } from "./closing.js";
 import { closePalette, PaletteDialog } from "./palette.js";
 import { ago, badge, formatShortcut, icon, mark, programIcon, spaceColor, WORDS } from "./parts.js";
 import { AddSpaceDialog } from "./add.js";
-import { askIn, Asks, isPrivate, setPrivate, shellFor } from "./ask.js";
+import { askIn, AskPrompt, Asks, isPrivate, setPrivate, shellFor } from "./ask.js";
 import { FindDialog } from "./find.js";
 import { awaitsPr, checkSnoozed, setSnoozed, snoozedUntil, snoozeLabel, snoozeTimes, wake } from "./snooze.js";
 import { resumeOpened, stop as stopSession, stoppedAs } from "./stop.js";
@@ -325,6 +325,7 @@ export default class Corral extends View {
     if (this.part === "page") this.page = new SpacePage(cx);
     if (this.part === "close") this.page = new CloseDialog(cx);
     if (this.part === "foot") this.page = new Footer(cx);
+    if (this.part === "ask") this.page = new AskPrompt(cx);
     if (this.part === "add") this.page = new AddSpaceDialog(cx);
     if (this.part === "palette") this.page = new PaletteDialog(cx);
     if (this.part === "ports") this.page = new PortsCard(cx);
