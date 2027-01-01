@@ -16,6 +16,7 @@ import { hasOwnTree, isFinished, lookUpPrs, prBadge, PrsCard, prWaits } from "./
 import { helperRow, helpersOf } from "./helpers.js";
 import { forkRow, forksOf, isHeld, lookUpForks, nestedIn } from "./forks.js";
 import { lookUpPhone, phoneRow, phoneSessionsOf } from "./phone.js";
+import { isManager } from "./manager.js";
 import { openStart, StartDialog } from "./start.js";
 import { noteShown, Switcher, switchSession } from "./switcher.js";
 import { Footer, UsageCard } from "./usage-view.js";
@@ -68,7 +69,7 @@ function onlyAgent(tab, all) {
 function idleIn(ids) {
   const all = panes();
   return spaces().filter(s => ids.includes(s.id)).flatMap(s => s.tabs)
-    .filter(tab => !tab.settled && !snoozedUntil(tab) && ["idle", "done"].includes(tab.status) && onlyAgent(tab, all)).map(tab => tab.id);
+    .filter(tab => !tab.settled && !snoozedUntil(tab) && ["idle", "done"].includes(tab.status) && onlyAgent(tab, all) && !isManager(tab)).map(tab => tab.id);
 }
 
 /** What to show once the sessions in `going` are out of the way. */
@@ -360,7 +361,7 @@ export default class Corral extends View {
       this.settleQuiet();
       const old = this.groups().flatMap(({ space, sessions }) => {
         const limit = defaultsOf(space).closeAfter * 3_600_000;
-        return sessions.map(({ tab }) => tab).filter(tab => limit && tab.settled && !isHeld(tab) && tab.settled_at && Date.now() - tab.settled_at > limit);
+        return sessions.map(({ tab }) => tab).filter(tab => limit && tab.settled && !isManager(tab) && !isHeld(tab) && tab.settled_at && Date.now() - tab.settled_at > limit);
       });
       const removing = new Set(this.groups().filter(({ space }) => defaultsOf(space).removeTrees).flatMap(({ sessions }) => sessions.map(({ tab }) => tab.id)));
       if (old.length) this.closeAll(old.map(tab => tab.id), cx, { removing });
@@ -400,7 +401,7 @@ export default class Corral extends View {
       for (const { tab, space } of group.sessions) {
         const quiet = tab.status === "idle" && !tab.settled && !snoozedUntil(tab) && !(tab.active && space.active) && !backgroundOf(tab, all);
         used[tab.id] = quiet && before[tab.id] ? Math.max(before[tab.id], tab.changed_at ?? 0) : now;
-        if (limit && now - used[tab.id] >= limit && onlyAgent(tab, all)) settle(tab.id);
+        if (limit && now - used[tab.id] >= limit && onlyAgent(tab, all) && !isManager(tab)) settle(tab.id);
       }
     }
     this.used = used;

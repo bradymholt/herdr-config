@@ -1,0 +1,11 @@
+#!/bin/sh
+# start <name> <task>: a Claude session in its own worktree and tab, in the manager's space.
+set -e
+[ $# -eq 2 ] || { echo "usage: start <name> <task>" >&2; exit 2; }
+space=$(hc get "$HC_TERMINAL_ID" --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["labels"]["herdr.space"])')
+report="You were started by this space's manager. When you are done, blocked or need a decision, tell it in one or two lines with: hc send $HC_TERMINAL_ID \"<result, branch or PR link, or question>\". Write anything longer to a file and send its path."
+# The shell around Claude is how Herdr starts sessions too. It lets Corral settle and resume them.
+exec hc run --bg --keep --outlive-parent --name "$1" --label "herdr.space=$space" -- \
+  /bin/zsh -lic '"$@"; exec "$0" -li' /bin/zsh claude --name "$1" --worktree "$1" -- "$2
+
+$report"

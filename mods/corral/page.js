@@ -1,8 +1,9 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, exec, openOverlay, panes, props, run, setShared, shared, spaces } from "herdr";
+import { closeOverlay, exec, notify, openOverlay, panes, props, run, setShared, shared, spaces } from "herdr";
 import { closeTab } from "./closing.js";
 import { commandOf, cwdOf, defaultsOf, folderOf, installedAgents, isPage, later, leadOf, newSession, pickSpaceFolder, spaceName, sessionName, setDefaults, tilde } from "./data.js";
+import { managerOf, openManager } from "./manager.js";
 import { snoozedUntil } from "./snooze.js";
 import { stoppedAs } from "./stop.js";
 import { icon, mark, programIcon, WORDS } from "./parts.js";
@@ -139,6 +140,13 @@ export class SpacePage {
       .when(Boolean(WORDS[tab.status]), el => el.child(mark(tab.status, t)));
   }
 
+  managerSection(t, space, tab, all) {
+    return v_flex().child(this.heading(t, "Manager", 0,
+      ...(tab ? [] : [action(t, "manager-start", "Start manager", () => openManager(space).catch(e => notify({ title: "Couldn't start the manager", body: String(e.message ?? e), level: "error" })))])))
+      .child(tab ? this.session(t, { tab, space }, all)
+        : div().px(10).text_color(t.dim).child("One chat that starts a session for each change and follows them"));
+  }
+
   worktree(t, tree) {
     const found = this.found[tree.path];
     const removing = this.removing?.has(tree.path);
@@ -254,7 +262,8 @@ export class SpacePage {
     if (!space) return div().size_full().bg(t.background);
     const all = panes();
     const paths = new Set(this.trees?.map(tree => tree.path));
-    const sessions = everySession(space.machine).filter(s => s.space.id === this.id || paths.has(folderOf(s.space)))
+    const manager = space.machine ? null : managerOf(space);
+    const sessions = everySession(space.machine).filter(s => s.space.id === this.id || paths.has(folderOf(s.space))).filter(s => s.tab.id !== manager?.id)
       .sort((a, b) => Number(a.tab.settled) - Number(b.tab.settled));
     const branch = this.trees?.[0]?.branch;
     return v_flex().id("space-page").size_full().bg(t.background).overflow_y_scrollbar().mode("hover").items_center().text_size(13).text_color(t.foreground)
@@ -267,6 +276,7 @@ export class SpacePage {
         .child(h_flex().w_full().flex_wrap().items_start().gap(24)
           .child(this.settings(t, space))
           .child(v_flex().flex_1().min_w(380).gap(22)
+            .when(!space.machine, el => el.child(this.managerSection(t, space, manager, all)))
             .child(v_flex().child(this.heading(t, "Sessions", sessions.length))
               .children(sessions.length ? sessions.map(s => this.session(t, s, all)) : [div().px(10).text_color(t.dim).child("None right now")]))
             .child(v_flex().children(this.worktreeSection(t))))));

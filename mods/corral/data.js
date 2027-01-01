@@ -55,7 +55,7 @@ export async function checkout(cwd, on) {
 }
 
 const DEFAULTS = "corral.defaults";
-const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"] };
+export const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"] };
 // Herdr lists these too. Antigravity's CLI replaced Gemini's.
 const NOT_OFFERED = ["gemini", "amp"];
 
@@ -96,15 +96,21 @@ printf %s "$path"`;
   return r.stdout;
 }
 
+/** The folder a space's sessions start in, asking for it when it has none. Null when the person cancels. */
+export async function startFolder(space) {
+  let folder = folderOf(space) ?? (await checkout(cwdOf(space), space.machine).catch(() => null))?.top ?? cwdOf(space);
+  if (!folder && !space.machine) folder = await pickFolder({ prompt: "Use for this space" });
+  if (folder && !folderOf(space)) setFolder(space, folder);
+  return folder || null;
+}
+
 /**
- * Starts a session in the space's own folder, asking for the folder when it has none.
+ * Starts a session in the space's own folder.
  * `agent` is the space's default unless given; null is a plain terminal. `task` is its first message.
  */
 export async function newSession(space, agent = defaultsOf(space).agent, { task, focus = true } = {}) {
-  let folder = folderOf(space) ?? (await checkout(cwdOf(space), space.machine).catch(() => null))?.top ?? cwdOf(space);
-  if (!folder && !space.machine) folder = await pickFolder({ prompt: "Use for this space" });
+  let folder = await startFolder(space);
   if (!folder && !space.machine) return;
-  if (folder && !folderOf(space)) setFolder(space, folder);
   folder ??= cwdOf(space);
   let argv = agent ? commandOf(space, agent) : undefined;
   const repo = agent && defaultsOf(space).worktree && await checkout(folder, space.machine).catch(() => null);
